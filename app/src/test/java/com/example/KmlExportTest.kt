@@ -35,12 +35,11 @@ class KmlExportTest {
 
     private fun export(points: List<TrackPoint>, of: Track = track): String {
         val out = StringBuilder()
-        val writer = Exporter.KmlWriter(out)
-        writer.start(of)
-        points.forEach { writer.add(it) }
-        writer.finish()
+        Exporter.writeKml(out, of, placemarks, 5f) { action -> points.forEach(action) }
         return out.toString()
     }
+
+    private var placemarks: Map<Long, com.example.data.model.TrackPlacemark> = emptyMap()
 
     private fun String.countOf(needle: String) = split(needle).size - 1
 
@@ -78,14 +77,48 @@ class KmlExportTest {
     }
 
     @Test
-    fun `un troncon unique reste enveloppe de la meme facon`() {
-        // L'écriture étant incrémentale, on ne sait pas en ouvrant la géométrie
-        // combien de tronçons suivront : l'enveloppe est donc toujours la même.
+    fun `un troncon unique reste une ligne simple`() {
+        // Rapporté par le père de l'auteur : tout ressortait en « multi-géométrie »
+        // dans Google Earth, qui ne laisse plus modifier un tel tracé à la main.
         val kml = export(listOf(point(1), point(2), point(3)))
 
         assertEquals(1, kml.countOf("<Placemark>"))
-        assertEquals(1, kml.countOf("<MultiGeometry>"))
+        assertEquals(0, kml.countOf("<MultiGeometry>"))
         assertEquals(1, kml.countOf("<LineString>"))
+        assertEquals(kml.countOf("<LineString>"), kml.countOf("</LineString>"))
+    }
+
+    @Test
+    fun `un trace multi-geometrie d'origine le reste, meme d'une seule ligne`() {
+        placemarks = mapOf(
+            1L to com.example.data.model.TrackPlacemark(id = 1, name = "Belgique", multiGeometry = true),
+            2L to com.example.data.model.TrackPlacemark(id = 2, name = "Luxembourg", multiGeometry = false)
+        )
+        val kml = export(listOf(
+            point(1).copy(placemarkId = 1), point(2).copy(placemarkId = 1),
+            point(3, discontinuous = true).copy(placemarkId = 2), point(4).copy(placemarkId = 2)
+        ))
+
+        assertEquals(2, kml.countOf("<Placemark>"))
+        val belgique = kml.substringAfter("<name>Belgique</name>").substringBefore("</Placemark>")
+        val luxembourg = kml.substringAfter("<name>Luxembourg</name>").substringBefore("</Placemark>")
+        assertTrue("multi-géométrie d'origine gardée", belgique.contains("<MultiGeometry>"))
+        assertFalse("ligne simple d'origine gardée", luxembourg.contains("<MultiGeometry>"))
+    }
+
+    @Test
+    fun `un trace simple coupe en deux devient une multi-geometrie`() {
+        // Retirer une portion au milieu laisse deux lignes sous le même nom : seule une
+        // multi-géométrie les garde dans une seule entrée.
+        placemarks = mapOf(1L to com.example.data.model.TrackPlacemark(id = 1, name = "France", multiGeometry = false))
+        val kml = export(listOf(
+            point(1).copy(placemarkId = 1), point(2).copy(placemarkId = 1),
+            point(3, discontinuous = true).copy(placemarkId = 1), point(4).copy(placemarkId = 1)
+        ))
+
+        assertEquals(1, kml.countOf("<Placemark>"))
+        assertEquals(1, kml.countOf("<MultiGeometry>"))
+        assertEquals(2, kml.countOf("<LineString>"))
     }
 
     @Test

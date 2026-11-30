@@ -78,14 +78,12 @@ object AutoBackupManager {
                         fileName = "$baseFileName.kml",
                         mimeType = "application/vnd.google-earth.kml+xml"
                     ) { out ->
-                        val writer = Exporter.KmlWriter(
+                        Exporter.writeKml(
                             out,
+                            track,
                             db.trackDao.getPlacemarksForTrackBlocking(trackId).associateBy { it.id },
                             TrackStylePreferences.getThicknessDp(context)
-                        )
-                        writer.start(track)
-                        forEachPointOf(db, trackId) { writer.add(it) }
-                        writer.finish()
+                        ) { action -> forEachPointOf(db, trackId, action) }
                     }
                     if (ok) localSuccess = true
                 }

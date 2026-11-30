@@ -820,6 +820,8 @@ private class KmlHandler(
     private var documentDepth = 0
 
     private var placemarkName: String? = null
+    /** Le tracé en cours est une « multi-géométrie » : à réécrire telle quelle à l'export. */
+    private var placemarkMulti = false
     private var referencedWidth: Float? = null
     private var inlineWidth: Float? = null
     private var inWidth = false
@@ -841,7 +843,8 @@ private class KmlHandler(
                     name = placemarkName,
                     folderPath = if (folders.isEmpty()) null else folders.joinToString(TrackPlacemark.FOLDER_SEPARATOR),
                     color = currentColor,
-                    width = inlineWidth ?: referencedWidth
+                    width = inlineWidth ?: referencedWidth,
+                    multiGeometry = placemarkMulti
                 )
             )
         }
@@ -891,11 +894,13 @@ private class KmlHandler(
                 if (documentDepth > 1) containerNames += null
             }
             "folder" -> containerNames += null
+            "multigeometry" -> if (inPlacemark) placemarkMulti = true
             "placemark" -> {
                 inPlacemark = true
                 referencedColor = null
                 inlineColor = null
                 placemarkName = null
+                placemarkMulti = false
                 referencedWidth = null
                 inlineWidth = null
                 placemarkId = null

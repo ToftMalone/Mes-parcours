@@ -61,7 +61,12 @@ rendre `cmdline-tools/latest/bin/*` exécutable (`chmod -R +x`), accepter les li
 installer `platforms;android-36` et `build-tools;36.0.0`, écrire `sdk.dir=…` dans
 `local.properties` (ignoré par git), puis `./gradlew assembleDebug --no-daemon`.
 Maven Central répond parfois 429 : relancer avec une pause, Gradle garde en cache ce
-qu'il a déjà obtenu. **Les dépendances sont vérifiées** (`gradle/verification-metadata.xml`) :
+qu'il a déjà obtenu. Sur un conteneur neuf (cache vide), les 429 ne cessent pas : passer
+par le miroir de Google (`maven-central.storage-download.googleapis.com/maven2/`) avec un
+script d'initialisation hors dépôt (`-I miroir.gradle`) qui remplace l'adresse de
+`repo.maven.apache.org` dans les dépôts des réglages et des projets, et donne aux tâches
+`Test` la propriété `robolectric.dependency.repo.url` (Robolectric télécharge lui-même
+ses fichiers Android). Les empreintes vérifiées restent les mêmes. **Les dépendances sont vérifiées** (`gradle/verification-metadata.xml`) :
 ajouter ou monter une dépendance impose de régénérer ce fichier, mode d'emploi en tête. Les publications restent faites par `release.yml`.
 
 Les APK versés sur `main` sous `app/build/outputs/apk/` ne sont donc plus mis à jour
@@ -276,7 +281,22 @@ recorded with Mes parcours » pour un parcours importé. Les lignes orphelines s
 retirées après une purge de la corbeille (`deleteOrphanPlacemarks`). **Limite :** un
 fichier importé avant la 2.3.2 n'a pas cette structure ; il faut le réimporter.
 `KmlRoundTripTest` vérifie l'aller-retour complet (dossiers imbriqués, styles partagés
-et `<StyleMap>`, couleurs, épaisseurs, ruptures).
+et `<StyleMap>`, couleurs, épaisseurs, ruptures, multi-géométries).
+
+**Multi-géométrie ou ligne simple, comme à l'origine** (après la 2.3.18). Le père de
+l'auteur, après un découpage réexporté vers son PC : chaque tracé ressortait en
+« multi-géométrie » dans Google Earth, qui ne le laisse plus modifier comme un tracé
+ordinaire — il veut « tout pareil où que je sois, après modification ». L'export
+enveloppait tout Placemark dans un `<MultiGeometry>`, faute de savoir en flux combien de
+lignes suivraient. Désormais l'import retient si le tracé en était une
+(`TrackPlacemark.multiGeometry`, migration 12→13, null pour un fichier importé avant), et
+`Exporter.writeKml` relit les points deux fois : une première passe
+(`KmlWriter.survey`) compte les lignes de chaque Placemark, la seconde écrit
+`<MultiGeometry>` seulement s'il y en a plusieurs ou si l'original en était une. Un tracé
+simple coupé au milieu devient forcément une multi-géométrie (deux lignes, un nom). Un
+parcours enregistré d'un seul tronçon sort lui aussi en ligne simple. **Tout export KML
+passe par `writeKml`** : un `KmlWriter` sans première passe retombe sur l'ancienne
+enveloppe systématique.
 
 `TrackRepository` est la **source de vérité** de l'état en direct (`isTracking`,
 `livePoints`, `liveStats`, `gpsStatus`…). Le service écrit, l'interface lit.
@@ -666,7 +686,7 @@ pourquoi. À relire avant d'y toucher.
    (`Track.sourceColor`), `MIGRATION_6_7` (`TrackPoint.segmentColor`), `MIGRATION_7_8`
    (`Track.displayColor`), `MIGRATION_8_9` (`Track.displayWidthDp`), `MIGRATION_9_10`
    (`Track.isPaused`), `MIGRATION_10_11` (`Track.deletedAt`, la corbeille), `MIGRATION_11_12` (table
-   `placemarks` et `TrackPoint.placemarkId`) — rendrait la base illisible pour tout utilisateur venant
+   `placemarks` et `TrackPoint.placemarkId`), `MIGRATION_12_13` (`TrackPlacemark.multiGeometry`) — rendrait la base illisible pour tout utilisateur venant
    d'une version antérieure. Toute nouvelle version de schéma doit venir avec la sienne.
    Deux garde-fous, depuis la `0.11.2`, là où l'invariant ne tenait qu'à la vigilance :
    la base n'est plus construite avec `fallbackToDestructiveMigration()` mais avec
@@ -966,10 +986,10 @@ réseau) et ombres peu fidèles.
 ## État actuel
 
 - `assembleDebug` et `testDebugUnitTest` passent.
-- 256 tests unitaires en 29 suites : `ScreensScreenshotTest` (39, captures seules —
+- 258 tests unitaires en 29 suites : `ScreensScreenshotTest` (39, captures seules —
   voir « Refonte de l'interface »), `Iso8601Test` (16), `UpdateManifestTest` (16),
   `CleanTrackTest` (15), `SplitTrackTest` (13), `CutPortionTest` (19), `ExtendTrackTest` (5), `TrashTest` (11), `DebugLogTest` (5), `TouchLogTest` (1), `BearingTest` (10),
-  `SolarTimesTest` (9), `KmlColorTest` (8), `AltitudeSmootherTest` (7), `KmlExportTest` (14), `KmlRoundTripTest` (4),
+  `SolarTimesTest` (9), `KmlColorTest` (8), `AltitudeSmootherTest` (7), `KmlExportTest` (16), `KmlRoundTripTest` (4),
   `RecordingGuardsTest` (7), `KmlStyleTableTest` (8), `TrackSegmentsTest` (7),
   `CoordinateTokenizerTest` (6), `DarkTilesColorFilterTest` (6),
   `DesignSystemScreenshotTest` (6, captures seules), `ElevationAccumulatorTest` (6),

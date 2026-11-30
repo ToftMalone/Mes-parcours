@@ -87,6 +87,13 @@ object Exporter {
      * - **Un parcours enregistré reste d'un seul tenant.** Un Placemark par tronçon
      *   présentait un parcours fusionné à partir de dix traces comme dix entrées
      *   distinctes dans Google Earth. D'où `<MultiGeometry>` : une entrée, des lignes.
+     * - **Mais un tracé d'une seule ligne reste une ligne simple.** Le père de l'auteur,
+     *   après un découpage : chaque tracé ressortait en « multi-géométrie » dans Google
+     *   Earth, qui ne le laisse plus modifier comme un tracé ordinaire. `<MultiGeometry>`
+     *   n'est écrit que si le Placemark a plusieurs lignes, ou s'il en était une dans le
+     *   fichier d'origine (`TrackPlacemark.multiGeometry`). L'écriture étant en flux, le
+     *   nombre de lignes de chaque Placemark est relevé par une première passe
+     *   ([survey]) : [writeKml] relit donc les points deux fois.
      * - **Un KML importé ressort tel qu'il est entré** : demandé par le père de
      *   l'auteur, dont le fichier rangé en dossiers (France, Étranger, À refaire…) et
      *   en tracés nommés ressortait en une liste plate de « Mes traces », tout en
@@ -121,12 +128,44 @@ object Exporter {
         private var placemarkKey: Long? = null
         private var coordinatesWritten = false
         private val openFolders = ArrayList<String>()
+        private var multiOpen = false
 
-        fun start(track: Track) {
+        /**
+         * Nombre de lignes de chaque Placemark, dans l'ordre d'écriture, relevé par
+         * [survey]. Vide si la première passe n'a pas eu lieu : chaque Placemark est
+         * alors enveloppé dans un `<MultiGeometry>`, ce qui vaut pour tous les cas.
+         */
+        private val lineCounts = ArrayList<Int>()
+        private var surveyColor: Int? = null
+        private var surveyKey: Long? = null
+        private var placemarkIndex = -1
+
+        /** Lit l'apparence du parcours. Appelé par [start] ; à appeler avant [survey]. */
+        fun prepare(track: Track) {
             trackName = track.name
             forcedColor = track.displayColor
             fallbackColor = TrackStylePreferences.resolveTrackColor(null, track.sourceColor, track.isImported, track.isMerged)
             trackWidth = track.displayWidthDp
+        }
+
+        /**
+         * Première passe, sans rien écrire : chaque point, dans l'ordre où [add] les
+         * recevra. Mêmes règles de coupure que [add] — un Placemark change avec la
+         * couleur ou le tracé d'origine, une ligne avec une rupture.
+         */
+        fun survey(pt: TrackPoint) {
+            val color = forcedColor ?: pt.segmentColor ?: fallbackColor
+            if (lineCounts.isEmpty() || color != surveyColor || pt.placemarkId != surveyKey) {
+                lineCounts += 1
+                surveyColor = color
+                surveyKey = pt.placemarkId
+            } else if (pt.isDiscontinuous) {
+                lineCounts[lineCounts.lastIndex] = lineCounts.last() + 1
+            }
+        }
+
+        fun start(track: Track) {
+            prepare(track)
             out.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
             out.append("<kml xmlns=\"http://www.opengis.net/kml/2.2\">\n")
             out.append("  <Document>\n")
@@ -211,31 +250,37 @@ object Exporter {
             out.append("$pad          <width>${formatWidth(trackWidth ?: placemark?.width ?: defaultWidth)}</width>\n")
             out.append("$pad        </LineStyle>\n")
             out.append("$pad      </Style>\n")
-            out.append("$pad      <MultiGeometry>\n")
+            placemarkIndex++
+            val lines = lineCounts.getOrNull(placemarkIndex)
+            multiOpen = lines == null || lines > 1 || placemark?.multiGeometry == true
+            if (multiOpen) out.append("$pad      <MultiGeometry>\n")
             placemarkOpen = true
             placemarkColor = color
         }
 
         private fun closePlacemark() {
-            out.append("${indent()}      </MultiGeometry>\n")
+            if (multiOpen) out.append("${indent()}      </MultiGeometry>\n")
             out.append("${indent()}    </Placemark>\n")
             placemarkOpen = false
         }
 
+        /** Une ligne dans un `<MultiGeometry>` est décalée d'un cran de plus. */
+        private fun linePad() = indent() + if (multiOpen) "  " else ""
+
         private fun openLine() {
-            val pad = indent()
-            out.append("$pad        <LineString>\n")
-            out.append("$pad          <extrude>0</extrude>\n")
-            out.append("$pad          <tessellate>1</tessellate>\n")
-            out.append("$pad          <altitudeMode>clampToGround</altitudeMode>\n")
-            out.append("$pad          <coordinates>")
+            val pad = linePad()
+            out.append("$pad      <LineString>\n")
+            out.append("$pad        <extrude>0</extrude>\n")
+            out.append("$pad        <tessellate>1</tessellate>\n")
+            out.append("$pad        <altitudeMode>clampToGround</altitudeMode>\n")
+            out.append("$pad        <coordinates>")
             coordinatesWritten = false
             lineOpen = true
         }
 
         private fun closeLine() {
             out.append("</coordinates>\n")
-            out.append("${indent()}        </LineString>\n")
+            out.append("${linePad()}      </LineString>\n")
             lineOpen = false
         }
 
@@ -246,6 +291,27 @@ object Exporter {
             /** Épaisseur écrite à défaut de mieux, quand l'appelant n'a pas de contexte. */
             const val DEFAULT_KML_WIDTH = 5f
         }
+    }
+
+    /**
+     * Écrit le KML complet d'un parcours : une première lecture des points relève le
+     * nombre de lignes de chaque tracé ([KmlWriter.survey]), la seconde écrit.
+     * [forEachPoint] doit donc livrer deux fois les mêmes points, dans le même ordre.
+     * Inline pour que l'appelant puisse y relire la base (fonction suspendue).
+     */
+    inline fun writeKml(
+        out: Appendable,
+        track: Track,
+        placemarks: Map<Long, TrackPlacemark>,
+        defaultWidth: Float,
+        forEachPoint: ((TrackPoint) -> Unit) -> Unit
+    ) {
+        val writer = KmlWriter(out, placemarks, defaultWidth)
+        writer.prepare(track)
+        forEachPoint { writer.survey(it) }
+        writer.start(track)
+        forEachPoint { writer.add(it) }
+        writer.finish()
     }
 
     /**

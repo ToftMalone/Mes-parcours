@@ -23,7 +23,14 @@ data class TrackPlacemark(
     /** Les dossiers qui contiennent le tracé, du plus haut au plus profond, joints par [FOLDER_SEPARATOR]. */
     val folderPath: String? = null,
     val color: Int? = null,
-    val width: Float? = null
+    val width: Float? = null,
+    /**
+     * Le tracé était une « multi-géométrie » dans le fichier d'origine (migration
+     * 12→13). Null pour un fichier importé avant : l'export en décide alors au nombre
+     * de lignes. Sans cette mémoire, un tracé simple ressortait en multi-géométrie,
+     * que Google Earth ne laisse plus modifier comme un tracé ordinaire.
+     */
+    val multiGeometry: Boolean? = null
 ) {
     val folders: List<String>
         get() = folderPath?.split(FOLDER_SEPARATOR)?.filter { it.isNotEmpty() }.orEmpty()

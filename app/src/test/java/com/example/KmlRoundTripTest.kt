@@ -117,12 +117,14 @@ class KmlRoundTripTest {
         )
         assertEquals(listOf(4f, 4f, 2.5f, 6f), first.placemarks.values.map { it.width })
 
+        assertEquals("seule la Belgique était une multi-géométrie", listOf(false, false, true, false), first.placemarks.values.map { it.multiGeometry })
+
         val out = StringBuilder()
-        val writer = Exporter.KmlWriter(out, first.placemarks)
-        writer.start(Track(id = 7L, name = first.name, startTime = 0L, isImported = true))
-        first.points.forEach(writer::add)
-        writer.finish()
+        Exporter.writeKml(out, Track(id = 7L, name = first.name, startTime = 0L, isImported = true), first.placemarks, 5f) { action ->
+            first.points.forEach(action)
+        }
         val kml = out.toString()
+        assertEquals("les tracés simples ressortent simples", 1, kml.split("<MultiGeometry>").size - 1)
 
         assertEquals("une entrée par tracé", 4, kml.split("<Placemark>").size - 1)
         assertEquals("France, A refaire, Etranger", 3, kml.split("<Folder>").size - 1)

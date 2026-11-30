@@ -822,14 +822,12 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
                 writer.finish()
             }
             ExportFormat.KML -> {
-                val writer = Exporter.KmlWriter(
+                Exporter.writeKml(
                     out,
+                    track,
                     repository.getPlacemarks(track.id),
                     com.example.util.TrackStylePreferences.getThicknessDp(appContext)
-                )
-                writer.start(track)
-                repository.forEachPoint(track.id) { writer.add(it) }
-                writer.finish()
+                ) { action -> repository.forEachPoint(track.id, action = action) }
             }
         }
     }

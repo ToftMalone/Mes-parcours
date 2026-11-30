@@ -18,7 +18,7 @@ import com.example.data.model.TrackPoint
  * l'exécution. L'incrémenter sans ajouter la migration correspondante fait échouer ce
  * test — c'est précisément ce qu'on lui demande.
  */
-internal const val DATABASE_VERSION = 12
+internal const val DATABASE_VERSION = 13
 
 /**
  * `exportSchema = true` : Room écrit le schéma de chaque version dans
@@ -163,6 +163,18 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
         /**
+         * Retient si chaque tracé d'un KML importé était une « multi-géométrie », pour
+         * la réécrire telle quelle (`TrackPlacemark.multiGeometry`). Colonne nullable
+         * et sans valeur par défaut : les tracés déjà importés restent à null, et
+         * l'export en décide pour eux au nombre de lignes.
+         */
+        private val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `placemarks` ADD COLUMN `multiGeometry` INTEGER")
+            }
+        }
+
+        /**
          * Toutes les migrations déclarées, dans l'ordre.
          *
          * Exposée pour que le test de migration applique exactement la même liste que
@@ -170,7 +182,7 @@ abstract class AppDatabase : RoomDatabase() {
          * ajoutée ici et oubliée là.
          */
         @androidx.annotation.VisibleForTesting
-        val MIGRATIONS = arrayOf(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+        val MIGRATIONS = arrayOf(MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
 
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
