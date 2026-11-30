@@ -101,8 +101,8 @@ object UpdateManifest {
             // Un manifeste incomplet ne doit jamais donner lieu à une proposition de
             // mise à jour : on préfère ne rien signaler qu'envoyer l'utilisateur vers
             // un téléchargement inexistant.
-            if (versionCode <= 0 || versionName.isBlank() || apkUrl.isBlank()) return null
-            if (!apkUrl.isTrustedApkUrl()) return null
+            if (versionCode <= 0 || versionName.isBlank() || apkUrl.isBlank()) return refused("incomplet")
+            if (!apkUrl.isTrustedApkUrl()) return refused("adresse de l'APK refusée : $apkUrl")
 
             val notesArray = root.optJSONArray("notes")
             val notes = buildList {
@@ -119,14 +119,23 @@ object UpdateManifest {
             // quand le serveur répond en découpage par blocs. Mieux vaut ne pas
             // proposer la mise à jour que la proposer sans pouvoir la vérifier.
             val sha256 = root.optString("sha256").lowercase()
-            if (!sha256.isValidSha256()) return null
+            if (!sha256.isValidSha256()) return refused("empreinte absente ou malformée")
 
             AvailableUpdate(versionCode, versionName, apkUrl, notes, sha256)
         } catch (e: Exception) {
+            com.example.util.DebugLog.w(LOG_TAG, "Manifeste illisible", e)
             null
         }
     }
+
+    private fun refused(reason: String): AvailableUpdate? {
+        com.example.util.DebugLog.w(LOG_TAG, "Manifeste refusé : $reason")
+        return null
+    }
 }
+
+/** Étiquette du journal pour toute la chaîne de mise à jour : recherche, téléchargement, installation. */
+internal const val LOG_TAG = "Mise à jour"
 
 /** Une empreinte SHA-256 fait 64 caractères hexadécimaux, et rien d'autre. */
 private fun String.isValidSha256(): Boolean =
@@ -213,7 +222,10 @@ object UpdateChecker {
                 instanceFollowRedirects = true
                 setRequestProperty("Accept", "application/json")
             }
-            if (connection.responseCode != HttpURLConnection.HTTP_OK) return@withContext null
+            if (connection.responseCode != HttpURLConnection.HTTP_OK) {
+                com.example.util.DebugLog.w(LOG_TAG, "Recherche : réponse ${connection.responseCode}")
+                return@withContext null
+            }
 
             // Lecture bornée : un manifeste plus gros que prévu est refusé plutôt que
             // chargé en entier. On lit un caractère de plus que le plafond pour
@@ -227,10 +239,17 @@ object UpdateChecker {
                     filled += read
                 }
                 if (filled > MAX_MANIFEST_CHARS) null else String(buffer, 0, filled)
-            } ?: return@withContext null
+            } ?: run {
+                com.example.util.DebugLog.w(LOG_TAG, "Recherche : manifeste trop gros, refusé")
+                return@withContext null
+            }
 
-            UpdateManifest.parse(body)
+            UpdateManifest.parse(body)?.also {
+                com.example.util.DebugLog.i(LOG_TAG, "Recherche : dernière version publiée ${it.versionName} (${it.versionCode})")
+            }
         } catch (e: Exception) {
+            // Sans réseau, c'est l'issue ordinaire : un avertissement, pas une erreur.
+            com.example.util.DebugLog.w(LOG_TAG, "Recherche impossible : ${e.javaClass.simpleName} ${e.message}")
             null
         } finally {
             connection?.disconnect()

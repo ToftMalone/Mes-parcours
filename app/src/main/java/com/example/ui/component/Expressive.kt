@@ -416,6 +416,10 @@ class AppMessenger {
         actionLabel: String? = null,
         onAction: (() -> Unit)? = null
     ) {
+        // Ce que l'utilisateur a lu à l'écran : sans cela, le journal disait qu'une action
+        // avait échoué ou réussi, jamais ce qui lui avait été annoncé.
+        if (isError) com.example.util.DebugLog.w("Message", "Erreur affichée : $text")
+        else com.example.util.DebugLog.i("Message", "Message affiché : $text")
         current = AppMessage(text, icon, isError, actionLabel, onAction)
     }
 

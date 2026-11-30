@@ -81,7 +81,13 @@ object UpdateDownloader {
         update: AvailableUpdate,
         onProgress: (Float) -> Unit
     ): File? = withContext(Dispatchers.IO) {
-        val target = apkFile(context, update) ?: return@withContext null
+        com.example.util.DebugLog.i(LOG_TAG, "Téléchargement de ${update.versionName} (${update.versionCode}) : ${update.apkUrl}")
+        /** Abandon noté avec sa raison : sans elle, une mise à jour qui échoue chez l'utilisateur reste inexplicable. */
+        fun fail(reason: String): File? {
+            com.example.util.DebugLog.w(LOG_TAG, "Téléchargement abandonné : $reason")
+            return null
+        }
+        val target = apkFile(context, update) ?: return@withContext fail("dossier de téléchargement impossible à créer")
         val partial = File(target.parentFile, target.name + ".part")
 
         var connection: HttpURLConnection? = null
@@ -92,17 +98,17 @@ object UpdateDownloader {
                 readTimeout = TIMEOUT_MS
                 instanceFollowRedirects = true
             }
-            if (connection.responseCode != HttpURLConnection.HTTP_OK) return@withContext null
+            if (connection.responseCode != HttpURLConnection.HTTP_OK) return@withContext fail("réponse ${connection.responseCode}")
 
             val total = connection.contentLengthLong
             // Taille bornée, annoncée comme reçue : l'empreinte n'est vérifiée qu'à la
             // fin, donc tout ce qu'envoie le serveur est d'abord écrit. Sans borne, un
             // manifeste altéré — ou une réponse en découpage par blocs qui ne finit pas —
             // remplissait le stockage interne, comme la corbeille l'avait déjà fait.
-            if (total > MAX_APK_BYTES) return@withContext null
+            if (total > MAX_APK_BYTES) return@withContext fail("taille annoncée démesurée : $total octets")
             val needed = (if (total > 0) total else MAX_APK_BYTES) + FREE_SPACE_MARGIN
             val free = target.parentFile?.usableSpace ?: 0L
-            if (free < needed) return@withContext null
+            if (free < needed) return@withContext fail("place insuffisante : $free octets libres, $needed nécessaires")
             var downloaded = 0L
 
             // Empreinte calculée pendant l'écriture : relire le fichier ensuite
@@ -138,33 +144,39 @@ object UpdateDownloader {
             // tranche vraiment, quand la publication en annonce une.
             if (total > 0 && partial.length() != total) {
                 partial.delete()
-                return@withContext null
+                return@withContext fail("fichier incomplet : ${partial.length()} octets sur $total")
             }
 
             if (update.sha256 != digest.digest().toHexString()) {
                 // Fichier corrompu, tronqué, ou servi par autre chose que la
                 // publication attendue : on ne le présente pas à l'installateur.
                 partial.delete()
-                return@withContext null
+                return@withContext fail("empreinte différente de celle annoncée")
             }
 
             target.delete()
             if (!partial.renameTo(target)) {
                 partial.delete()
-                return@withContext null
+                return@withContext fail("renommage impossible")
             }
 
             // Après le renommage, pas avant : l'analyseur d'archives d'Android n'a
             // à lire qu'un fichier portant l'extension attendue.
             if (!isExpectedApk(context, target, update)) {
                 target.delete()
-                return@withContext null
+                return@withContext fail("APK refusé (autre application, autre version, ou release absente du téléphone)")
             }
             onProgress(1f)
+            com.example.util.DebugLog.i(LOG_TAG, "Téléchargement terminé et vérifié : $downloaded octets")
             target
         } catch (e: Exception) {
             partial.delete()
-            null
+            if (e is kotlinx.coroutines.CancellationException) {
+                com.example.util.DebugLog.i(LOG_TAG, "Téléchargement annulé")
+                null
+            } else {
+                fail("${e.javaClass.simpleName} ${e.message}")
+            }
         } finally {
             connection?.disconnect()
         }

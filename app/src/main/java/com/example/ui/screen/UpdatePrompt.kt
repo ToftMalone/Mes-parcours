@@ -261,6 +261,7 @@ fun UpdatePrompt(
                 confirmLabel = stringResource(R.string.update_install),
                 confirmIcon = null,
                 onConfirm = {
+                    com.example.util.DebugLog.i("Mise à jour", "Installateur d'Android ouvert pour ${current.update.versionName}")
                     context.startActivity(UpdateDownloader.installIntent(context, current.apk))
                     state = UpdateState.Idle
                 }
@@ -282,6 +283,7 @@ fun UpdatePrompt(
                 confirmLabel = stringResource(R.string.update_open_settings),
                 confirmIcon = Icons.AutoMirrored.Rounded.OpenInNew,
                 onConfirm = {
+                    com.example.util.DebugLog.i("Mise à jour", "Autorisation d'installer demandée : réglages d'Android ouverts")
                     context.startActivity(UpdateDownloader.unknownSourcesSettingsIntent(context))
                     state = UpdateState.Ready(current.update, current.apk)
                 }

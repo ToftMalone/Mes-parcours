@@ -59,4 +59,31 @@ class TouchLogTest {
         assertTrue(text, text.contains("Toucher : Appui (essai)") && text.contains("« Vider la corbeille »") && text.contains("[bouton_essai]"))
         assertTrue(text, text.contains("[interrupteur_essai]") && text.contains("état On"))
     }
+
+    @Test
+    fun `un appui dans un dialogue note le bouton du dialogue, pas l'ecran derriere`() {
+        // Le journal du père de l'auteur notait « Laisser masqués » (bouton de l'écran,
+        // sous le dialogue) pour un appui sur « Afficher » : l'arbre lu était celui de
+        // l'écran, pas de la fenêtre du dialogue.
+        compose.setContent {
+            Column(Modifier.fillMaxSize().logTouches("écran")) {
+                Button(onClick = {}, modifier = Modifier.fillMaxSize().testTag("bouton_derriere")) { Text("Laisser masqués") }
+            }
+            com.example.ui.component.MpDialog(
+                onDismissRequest = {},
+                title = "Forcer l'affichage ?",
+                confirmLabel = "Afficher",
+                onConfirm = {},
+                dismissLabel = "Annuler",
+                confirmTestTag = "bouton_dialogue"
+            )
+        }
+        compose.onNodeWithTag("bouton_dialogue").performClick()
+        compose.waitForIdle()
+
+        val text = journal()
+        val line = text.lines().first { it.contains("Toucher : Appui (dialogue") }
+        assertTrue(line, line.contains("« Afficher »") && line.contains("[bouton_dialogue]"))
+        assertTrue(line, !line.contains("bouton_derriere"))
+    }
 }

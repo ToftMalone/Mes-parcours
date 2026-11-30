@@ -43,6 +43,7 @@ class UpdateCheckWorker(
     override suspend fun doWork(): Result {
         if (!UpdateConfig.isConfigured) return Result.success()
 
+        com.example.util.DebugLog.d(LOG_TAG, "Recherche en tâche de fond")
         val update = UpdateChecker.fetchLatest() ?: return Result.success()
         if (!update.isNewerThan(BuildConfig.VERSION_CODE)) return Result.success()
 
@@ -50,6 +51,7 @@ class UpdateCheckWorker(
             return Result.success()
         }
 
+        com.example.util.DebugLog.i(LOG_TAG, "Notification : ${update.versionName} disponible")
         notify(update)
         UpdateCheckPreferences.markNotified(applicationContext, update.versionCode)
         return Result.success()

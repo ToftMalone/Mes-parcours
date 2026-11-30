@@ -592,6 +592,17 @@ Ce qui est noté, sans qu'un écran ait à y penser :
   d'un champ). Posé à la racine de `MainActivity` et dans `MpDialog` / `MpSheet`, qui sont
   des fenêtres à part. Un nouveau bouton est couvert d'office ; un nouveau dialogue qui
   n'emprunte ni `MpDialog` ni `MpSheet` doit recevoir `logTouches` lui-même.
+  **`logTouches` est un `Modifier.composed`** : la vue dont il lit l'arbre doit être celle
+  de la fenêtre où il s'applique. Jusqu'à la 2.3.18 il la lisait à sa création, donc
+  dans l'écran derrière un dialogue : chaque appui dans un `MpDialog` était décrit par
+  l'élément de l'écran au même endroit (« Afficher » noté « Laisser masqués »), au
+  point de faire croire, à la lecture du journal, qu'un bouton faisait l'inverse de ce
+  qu'il dit. Les lignes `Toucher (dialogue …)` des journaux antérieurs sont donc à
+  lire avec la ligne `Action` qui suit, seule fiable.
+- **Les messages affichés** (`AppMessenger.show` : « Message affiché », « Erreur
+  affichée ») et **toute la chaîne de mise à jour** (étiquette « Mise à jour » :
+  recherche, manifeste refusé et pourquoi, téléchargement abandonné et pourquoi,
+  installateur ouvert), muettes jusqu'à la 2.3.18.
 - Onglets, fiche détail, outil ouvert, page des paramètres, dialogues et feuilles ouverts
   et fermés ; touches (retour) ; cycle de vie des activités ; alertes mémoire ; chaque
   réglage modifié ; un état des lieux toutes les cinq minutes.
@@ -1000,7 +1011,7 @@ réseau) et ombres peu fidèles.
 - `assembleDebug` et `testDebugUnitTest` passent.
 - 258 tests unitaires en 29 suites : `ScreensScreenshotTest` (39, captures seules —
   voir « Refonte de l'interface »), `Iso8601Test` (16), `UpdateManifestTest` (16),
-  `CleanTrackTest` (15), `SplitTrackTest` (13), `CutPortionTest` (19), `ExtendTrackTest` (5), `TrashTest` (11), `DebugLogTest` (5), `TouchLogTest` (1), `BearingTest` (10),
+  `CleanTrackTest` (15), `SplitTrackTest` (13), `CutPortionTest` (19), `ExtendTrackTest` (5), `TrashTest` (11), `DebugLogTest` (5), `TouchLogTest` (2), `BearingTest` (10),
   `SolarTimesTest` (9), `KmlColorTest` (8), `AltitudeSmootherTest` (7), `KmlExportTest` (16), `KmlRoundTripTest` (4),
   `RecordingGuardsTest` (7), `KmlStyleTableTest` (8), `TrackSegmentsTest` (7),
   `CoordinateTokenizerTest` (6), `DarkTilesColorFilterTest` (6),

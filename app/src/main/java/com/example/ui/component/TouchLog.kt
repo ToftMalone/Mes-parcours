@@ -1,9 +1,9 @@
 package com.example.ui.component
 
 import android.view.View
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
@@ -34,12 +34,19 @@ import kotlin.math.hypot
  * Observation seule : le geste est lu à la passe `Initial`, avant tout le monde, et
  * jamais consommé. Chaque fenêtre a son arbre (un dialogue, une feuille montante sont
  * des fenêtres à part) : la modification se pose à la racine de chacune.
+ *
+ * **`composed`, pas `@Composable`** : la vue dont on lit l'arbre doit être celle de la
+ * fenêtre où la modification s'applique. `MpDialog` la passe à `AlertDialog`, qui
+ * l'applique dans la fenêtre du dialogue ; lue à la création, `LocalView` était celle
+ * de l'écran derrière. Chaque appui dans un dialogue était alors décrit par l'élément
+ * de l'écran situé au même endroit : « Afficher » noté « Laisser masqués » (bouton du
+ * bandeau en dessous), dans le journal du père de l'auteur — de quoi conclure à tort
+ * qu'un bouton faisait l'inverse de ce qu'il dit.
  */
-@Composable
-fun Modifier.logTouches(area: String): Modifier {
+fun Modifier.logTouches(area: String): Modifier = this.then(Modifier.composed {
     val view = LocalView.current
     val position = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    return this
+    Modifier
         .onGloballyPositioned { position[0] = it }
         .pointerInput(area) {
             val starts = HashMap<PointerId, Triple<Offset, Long, Float>>()
@@ -81,7 +88,7 @@ fun Modifier.logTouches(area: String): Modifier {
                 }
             }
         }
-}
+})
 
 private fun fmt(o: Offset) = "(${o.x.toInt()}, ${o.y.toInt()})"
 
