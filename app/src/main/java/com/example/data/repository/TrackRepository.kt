@@ -427,6 +427,8 @@ class TrackRepository private constructor(private val database: AppDatabase) {
 
     private suspend fun importTrackFromUriTracked(context: Context, uri: android.net.Uri): Long =
         withContext(Dispatchers.IO) {
+            val started = System.nanoTime()
+            var placemarkCount = 0
             val placeholder = Track(
                 name = "…",
                 startTime = Track.IMPORT_PLACEHOLDER_START_TIME,
@@ -438,7 +440,7 @@ class TrackRepository private constructor(private val database: AppDatabase) {
             try {
                 val summary = Importer.importFromUri(
                     context, uri, trackId,
-                    onPlacemark = { trackDao.insertPlacemarkBlocking(it) },
+                    onPlacemark = { placemarkCount++; trackDao.insertPlacemarkBlocking(it) },
                     onProgress = { _importProgress.value = ImportProgress(it) }
                 ) { batch ->
                     trackDao.insertTrackPointsBlocking(batch)
@@ -460,6 +462,11 @@ class TrackRepository private constructor(private val database: AppDatabase) {
                         sourceColor = summary.sourceColor
                     )
                 )
+                com.example.util.DebugLog.i(
+                    "Import",
+                    "Import terminé : #$trackId « ${summary.name} », ${summary.pointCount} points, $placemarkCount tracés KML, " +
+                        "${(summary.totalDistance / 1000).toInt()} km, en ${(System.nanoTime() - started) / 1_000_000} ms"
+                )
                 trackId
             } catch (e: Throwable) {
                 // NonCancellable : une annulation doit, elle aussi, laisser la base nette.
@@ -467,7 +474,7 @@ class TrackRepository private constructor(private val database: AppDatabase) {
                     runCatching {
                         trackDao.deletePointsForTrack(trackId)
                         trackDao.deleteTrack(trackId)
-                    }
+                    }.onFailure { com.example.util.DebugLog.e("Import", "Import raté : ligne réservée #$trackId impossible à retirer", it) }
                 }
                 throw e
             }
@@ -522,6 +529,7 @@ class TrackRepository private constructor(private val database: AppDatabase) {
                 ?: throw UserFacingArgumentException(R.string.err_merge_destination_missing)
 
             val orderedTracks = tracks.sortedBy { it.startTime }
+            val progress = beginOperation(trackIds, readShare = 0f)
 
             // Borne des points déjà présents dans la destination. Elle sépare
             // l'ancien du nouveau pendant toute l'opération.
@@ -567,7 +575,9 @@ class TrackRepository private constructor(private val database: AppDatabase) {
                 // Repère posé avant la copie : tout ce qui portera un id supérieur
                 // vient d'être inséré par cette étape.
                 val watermark = trackDao.getMaxPointIdGlobal() ?: 0L
-                trackDao.copyPointsInto(destinationTrackId, track.id, sourceMaxId)
+                // Par tranches pour l'avancement : même recopie que copyPointsInto
+                // (jusqu'à sourceMaxId inclus), dans l'ordre des identifiants.
+                copyPointRangeChunked(progress, destinationTrackId, track.id, 0L, sourceMaxId + 1)
 
                 if (trackDao.countPointsAfter(destinationTrackId, watermark) == 0) continue
 
@@ -674,6 +684,120 @@ class TrackRepository private constructor(private val database: AppDatabase) {
      * Lève [IllegalArgumentException] si le parcours est introuvable ou en cours
      * d'enregistrement, et [IllegalStateException] s'il n'y a rien à découper.
      */
+    // ------------------------------------------------------------------
+    // Avancement des opérations longues (outils, export)
+    // ------------------------------------------------------------------
+
+    /**
+     * Avancement de l'opération longue en cours, de 0 à 1 : un outil (découpage,
+     * retrait d'une portion, nettoyage, prolongement, fusion) ou un export. Sur le
+     * fichier Google Earth du père de l'auteur, chacun prend de 10 à 25 s, sans rien à
+     * l'écran que l'animation d'attente. Une seule opération à la fois (un seul écran les
+     * lance) ; la valeur est remise à zéro au début de chacune, et n'est lue par l'écran
+     * que pendant qu'il attend — d'où l'absence de remise à null en fin d'opération.
+     */
+    /**
+     * Identifiants recopiés par instruction dans [copyPointRangeChunked] : une centaine
+     * de pas pour un fichier de 2,9 millions de points, sans multiplier les
+     * allers-retours avec SQLite sur les petits parcours. Réglable pour que les tests
+     * des outils, sur de petits parcours, passent eux aussi par plusieurs tranches.
+     */
+    @androidx.annotation.VisibleForTesting
+    internal var copyChunkIds = 30_000L
+
+    private val _operationProgress = MutableStateFlow<Float?>(null)
+    val operationProgress: StateFlow<Float?> = _operationProgress.asStateFlow()
+
+    /**
+     * Mesure une opération en deux temps : la lecture des points d'un parcours (la part
+     * [readShare] de la barre), puis l'écriture, comptée en identifiants recopiés sur
+     * l'étendue [idSpan] du parcours. Ne signale qu'un pour cent gagné à la fois.
+     */
+    inner class OperationProgress internal constructor(
+        val totalPoints: Long,
+        private val idSpan: Long,
+        private val readShare: Float
+    ) {
+        private var read = 0L
+        private var copied = 0L
+        private var lastPercent = -1
+
+        fun read(points: Int) {
+            read += points
+            set(readShare * ratio(read, totalPoints))
+        }
+
+        fun copied(ids: Long) {
+            copied += ids
+            set(readShare + (1f - readShare) * ratio(copied, idSpan))
+        }
+
+        /** Avancement de la part d'écriture, quand elle n'est pas une recopie de points. */
+        fun written(fraction: Float) = set(readShare + (1f - readShare) * fraction.coerceIn(0f, 1f))
+
+        private fun ratio(done: Long, total: Long) = if (total <= 0L) 1f else (done.toFloat() / total).coerceIn(0f, 1f)
+
+        private fun set(fraction: Float) {
+            val percent = (fraction * 100).toInt()
+            if (percent == lastPercent) return
+            lastPercent = percent
+            _operationProgress.value = fraction
+        }
+    }
+
+    /** Ouvre la mesure d'une opération sur [trackIds] : barre à zéro, effectif et étendue relevés. */
+    internal suspend fun beginOperation(trackIds: List<Long>, readShare: Float = 0.5f): OperationProgress {
+        _operationProgress.value = 0f
+        var points = 0L
+        var span = 0L
+        for (id in trackIds) {
+            points += trackDao.countPointsAfter(id, 0L)
+            val first = trackDao.getFirstPoint(id)?.id ?: continue
+            val last = trackDao.getMaxPointId(id) ?: continue
+            span += last - first + 1
+        }
+        com.example.util.DebugLog.d("Base", "Opération longue : $points points, étendue de $span identifiants")
+        return OperationProgress(points, span, readShare)
+    }
+
+    internal suspend fun beginOperation(trackId: Long, readShare: Float = 0.5f) = beginOperation(listOf(trackId), readShare)
+
+    fun resetOperationProgress() {
+        _operationProgress.value = 0f
+    }
+
+    /** Pour les captures d'écran : une opération figée à [fraction]. */
+    @androidx.annotation.VisibleForTesting
+    fun showOperationProgressForTesting(fraction: Float?) {
+        _operationProgress.value = fraction
+    }
+
+    /**
+     * [TrackDao.copyPointRangeInto] par tranches successives de [COPY_CHUNK_IDS]
+     * identifiants, pour faire avancer la barre pendant la recopie, que SQLite faisait
+     * d'un seul tenant. Même résultat : les tranches se suivent dans l'ordre des
+     * identifiants, chacune triée (`ORDER BY id`, invariant 5), dans la transaction de
+     * l'appelant.
+     */
+    private suspend fun copyPointRangeChunked(
+        progress: OperationProgress?,
+        destinationId: Long,
+        sourceId: Long,
+        fromId: Long,
+        untilId: Long
+    ) {
+        val firstId = trackDao.getFirstPoint(sourceId)?.id ?: return
+        val start = maxOf(fromId, firstId)
+        val end = if (untilId == Long.MAX_VALUE) (trackDao.getMaxPointId(sourceId) ?: return) + 1 else untilId
+        var from = start
+        while (from < end) {
+            val until = if (end - from > copyChunkIds) from + copyChunkIds else end
+            trackDao.copyPointRangeInto(destinationId, sourceId, from, until)
+            progress?.copied(until - from)
+            from = until
+        }
+    }
+
     suspend fun splitTrack(
         sourceTrackId: Long,
         mode: SplitMode,
@@ -687,6 +811,7 @@ class TrackRepository private constructor(private val database: AppDatabase) {
         if (source.isRecording) {
             throw UserFacingArgumentException(R.string.err_track_is_recording)
         }
+        val progress = beginOperation(sourceTrackId)
 
         // --- 1. Repérage des coupures, en une passe ---
 
@@ -702,6 +827,7 @@ class TrackRepository private constructor(private val database: AppDatabase) {
             val page = trackDao.getPointsPage(sourceTrackId, afterId, splitScanPageSize)
             if (page.isEmpty()) break
             afterId = page.last().id
+            progress.read(page.size)
 
             for (point in page) {
                 val prev = previous
@@ -794,7 +920,8 @@ class TrackRepository private constructor(private val database: AppDatabase) {
                     )
                 )
 
-                trackDao.copyPointRangeInto(
+                copyPointRangeChunked(
+                    progress,
                     destinationId = newTrackId,
                     sourceId = sourceTrackId,
                     fromId = piece.fromId,
@@ -1085,6 +1212,7 @@ class TrackRepository private constructor(private val database: AppDatabase) {
             throw UserFacingArgumentException(R.string.err_track_is_recording)
         }
         if (from.compareTo(to) == 0) throw UserFacingStateException(R.string.err_cut_everything)
+        val progress = beginOperation(sourceTrackId)
         val low = if (from < to) from else to
         val high = if (from < to) to else from
 
@@ -1108,6 +1236,7 @@ class TrackRepository private constructor(private val database: AppDatabase) {
             val page = trackDao.getPointsPage(sourceTrackId, afterId, splitScanPageSize)
             if (page.isEmpty()) break
             afterId = page.last().id
+            progress.read(page.size)
             for (point in page) {
                 if (point.id < low.afterId) {
                     beforeReal++
@@ -1165,7 +1294,8 @@ class TrackRepository private constructor(private val database: AppDatabase) {
                 )
             )
             if (beforeReal > 0) {
-                trackDao.copyPointRangeInto(
+                copyPointRangeChunked(
+                    progress,
                     destinationId = newTrackId,
                     sourceId = sourceTrackId,
                     fromId = 0L,
@@ -1175,7 +1305,8 @@ class TrackRepository private constructor(private val database: AppDatabase) {
             lowPoint?.let { trackDao.insertTrackPoint(it.copy(id = 0, trackId = newTrackId)) }
             highPoint?.let { trackDao.insertTrackPoint(it.copy(id = 0, trackId = newTrackId)) }
             if (highPoint != null) {
-                trackDao.copyPointRangeInto(
+                copyPointRangeChunked(
+                    progress,
                     destinationId = newTrackId,
                     sourceId = sourceTrackId,
                     fromId = high.beforeId + 1,
@@ -1319,6 +1450,7 @@ class TrackRepository private constructor(private val database: AppDatabase) {
         }
         if (taps.isEmpty()) throw UserFacingArgumentException(R.string.err_extend_empty)
 
+        val progress = beginOperation(sourceTrackId)
         val branchStart = from.point.copy(id = 0, isDiscontinuous = true, timestamp = last.timestamp + 1_000L)
         val added = TrackExtender.build(
             anchor = branchStart,
@@ -1333,6 +1465,7 @@ class TrackRepository private constructor(private val database: AppDatabase) {
             val page = trackDao.getPointsPage(sourceTrackId, afterId, splitScanPageSize)
             if (page.isEmpty()) break
             afterId = page.last().id
+            progress.read(page.size)
             page.forEach(stats::add)
         }
         stats.add(branchStart)
@@ -1361,7 +1494,7 @@ class TrackRepository private constructor(private val database: AppDatabase) {
                     displayWidthDp = source.displayWidthDp
                 )
             )
-            trackDao.copyPointRangeInto(newTrackId, sourceTrackId, 0L, Long.MAX_VALUE)
+            copyPointRangeChunked(progress, newTrackId, sourceTrackId, 0L, Long.MAX_VALUE)
             trackDao.insertTrackPoints((listOf(branchStart) + added).map { it.copy(trackId = newTrackId) })
             trackDao.clearFirstPointDiscontinuity(newTrackId)
             if (deleteSource) {
@@ -1415,6 +1548,7 @@ class TrackRepository private constructor(private val database: AppDatabase) {
             trackId = 0L
         )
 
+        val progress = beginOperation(sourceTrackId)
         val stats = TrackStatsAccumulator()
         if (!atEnd) added.forEach(stats::add)
         var first = true
@@ -1423,6 +1557,7 @@ class TrackRepository private constructor(private val database: AppDatabase) {
             val page = trackDao.getPointsPage(sourceTrackId, afterId, splitScanPageSize)
             if (page.isEmpty()) break
             afterId = page.last().id
+            progress.read(page.size)
             for (point in page) {
                 stats.add(if (first && !atEnd) point.copy(isDiscontinuous = false) else point)
                 first = false
@@ -1458,12 +1593,12 @@ class TrackRepository private constructor(private val database: AppDatabase) {
             )
             val fabricated = added.map { it.copy(trackId = newTrackId) }
             if (atEnd) {
-                trackDao.copyPointRangeInto(newTrackId, sourceTrackId, 0L, Long.MAX_VALUE)
+                copyPointRangeChunked(progress, newTrackId, sourceTrackId, 0L, Long.MAX_VALUE)
                 trackDao.insertTrackPoints(fabricated)
             } else {
                 trackDao.insertTrackPoints(fabricated)
                 val lastAddedId = trackDao.getMaxPointId(newTrackId) ?: 0L
-                trackDao.copyPointRangeInto(newTrackId, sourceTrackId, 0L, Long.MAX_VALUE)
+                copyPointRangeChunked(progress, newTrackId, sourceTrackId, 0L, Long.MAX_VALUE)
                 trackDao.clearFirstPointAfterDiscontinuity(newTrackId, lastAddedId)
             }
             trackDao.clearFirstPointDiscontinuity(newTrackId)
@@ -1522,6 +1657,8 @@ class TrackRepository private constructor(private val database: AppDatabase) {
         if (isBeingRecorded(source)) {
             throw UserFacingArgumentException(R.string.err_track_is_recording)
         }
+        // Une seule passe, qui écrit au fil de sa lecture : elle fait toute la barre.
+        val progress = beginOperation(sourceTrackId, readShare = 1f)
 
         val newTrackId = trackDao.insertTrack(
             Track(
@@ -1562,6 +1699,7 @@ class TrackRepository private constructor(private val database: AppDatabase) {
                 if (page.isEmpty()) break
                 afterId = page.last().id
                 readCount += page.size
+                progress.read(page.size)
                 page.forEach(collapser::add)
                 if (batch.size >= splitScanPageSize) {
                     trackDao.insertTrackPoints(batch)
@@ -1615,7 +1753,7 @@ class TrackRepository private constructor(private val database: AppDatabase) {
                         trackDao.deletePointsForTrack(newTrackId)
                         trackDao.deleteTrack(newTrackId)
                     }
-                }
+                }.onFailure { com.example.util.DebugLog.e("Base", "Nettoyage raté : copie #$newTrackId impossible à retirer", it) }
             }
             throw e
         }
@@ -2043,6 +2181,7 @@ class TrackRepository private constructor(private val database: AppDatabase) {
     companion object {
         /** Points effacés par écriture quand un parcours part pour de bon ([eraseForGood]). */
         private const val ERASE_CHUNK_POINTS = 20_000
+
 
         /** Place libre en dessous de laquelle `VACUUM` ne vaut pas sa réécriture de la base. */
         private const val COMPACT_MIN_FREE_BYTES = 16L * 1024 * 1024

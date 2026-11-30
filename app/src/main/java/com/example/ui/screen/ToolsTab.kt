@@ -9,6 +9,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -311,6 +312,8 @@ private fun ToolScaffold(
     modifier: Modifier = Modifier,
     busyTitle: String = "",
     busySubtitle: String = "",
+    /** Avancement de l'opération en cours (0 à 1), null s'il n'est pas mesuré. */
+    busyProgress: Float? = null,
     headerExtra: (@Composable () -> Unit)? = null,
     doneActions: @Composable () -> Unit = {},
     action: @Composable () -> Unit = {},
@@ -353,7 +356,7 @@ private fun ToolScaffold(
                     .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
                 content = content
             )
-            ToolPhase.Busy -> BusyState(busyTitle, busySubtitle, Modifier.weight(1f))
+            ToolPhase.Busy -> BusyState(busyTitle, busySubtitle, busyProgress, Modifier.weight(1f))
             is ToolPhase.Done -> DoneState(phase.title, phase.body, doneActions, Modifier.weight(1f))
             is ToolPhase.Need -> NeedTracksState(phase.title, phase.body, onBack, Modifier.weight(1f))
         }
@@ -399,9 +402,13 @@ private fun ToolActionButton(
     }
 }
 
-/** Travail en cours : un cookie qui tourne, et une vague qui avance. */
+/**
+ * Travail en cours : un cookie qui tourne, et une vague qui avance. Quand l'avancement
+ * est mesuré ([progress]), la vague devient une barre qui se remplit, avec son
+ * pourcentage : sur un gros fichier, un outil prend une vingtaine de secondes.
+ */
 @Composable
-private fun BusyState(title: String, subtitle: String, modifier: Modifier = Modifier) {
+internal fun BusyState(title: String, subtitle: String, progress: Float?, modifier: Modifier = Modifier) {
     val transition = rememberInfiniteTransition(label = "tool_busy")
     val angle by transition.animateFloat(
         0f, 360f, infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart), label = "tool_busy_angle"
@@ -437,7 +444,19 @@ private fun BusyState(title: String, subtitle: String, modifier: Modifier = Modi
                 modifier = Modifier.padding(top = 6.dp)
             )
         }
-        Canvas(
+        if (progress != null) {
+            val shown by animateFloatAsState(progress, tween(400), label = "tool_progress")
+            com.example.ui.component.WaveProgress(
+                progress = shown,
+                modifier = Modifier.padding(top = 22.dp).width(240.dp).testTag("tool_progress")
+            )
+            Text(
+                stringResource(R.string.progress_percent, (progress * 100).toInt()),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+        } else Canvas(
             modifier = Modifier
                 .padding(top = 22.dp)
                 .width(240.dp)
@@ -851,6 +870,7 @@ private fun MergeTracksTool(
         backTag = "merge_tool_back_button",
         modifier = modifier,
         busyTitle = stringResource(R.string.merge_busy_title),
+        busyProgress = viewModel.operationProgress.collectAsState().value,
         busySubtitle = stringResource(R.string.merge_busy_subtitle),
         headerExtra = {
             if (n > 0) {
@@ -1108,6 +1128,7 @@ private fun SplitTrackTool(
         backTag = "split_tool_back_button",
         modifier = modifier,
         busyTitle = stringResource(R.string.split_busy_title),
+        busyProgress = viewModel.operationProgress.collectAsState().value,
         busySubtitle = stringResource(
             when {
                 onMap -> R.string.cut_busy
@@ -1551,6 +1572,7 @@ private fun CleanTrackTool(
         backTag = "clean_tool_back_button",
         modifier = modifier,
         busyTitle = stringResource(R.string.clean_busy_title),
+        busyProgress = viewModel.operationProgress.collectAsState().value,
         busySubtitle = stringResource(R.string.clean_busy_subtitle),
         doneActions = {
             val result = (phase as? ToolPhase.Done)?.resultTrackId
@@ -1761,6 +1783,7 @@ private fun ExtendTrackTool(
         backTag = "extend_tool_back_button",
         modifier = modifier,
         busyTitle = stringResource(R.string.extend_busy_title),
+        busyProgress = viewModel.operationProgress.collectAsState().value,
         busySubtitle = stringResource(R.string.extend_busy_subtitle),
         doneActions = {
             val result = (phase as? ToolPhase.Done)?.resultTrackId

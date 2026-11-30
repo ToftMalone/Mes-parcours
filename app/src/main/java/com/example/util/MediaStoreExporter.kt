@@ -71,6 +71,7 @@ object MediaStoreExporter {
             val stream = try {
                 resolver.openOutputStream(uri, "wt")
             } catch (e: Exception) {
+                com.example.util.DebugLog.w("Sauvegarde", "Fichier $fileName impossible à ouvrir en écriture", e)
                 null
             }
             if (stream == null) {

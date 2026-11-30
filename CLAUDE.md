@@ -603,6 +603,25 @@ Ce qui est noté, sans qu'un écran ait à y penser :
   affichée ») et **toute la chaîne de mise à jour** (étiquette « Mise à jour » :
   recherche, manifeste refusé et pourquoi, téléchargement abandonné et pourquoi,
   installateur ouvert), muettes jusqu'à la 2.3.18.
+- **Le téléphone lui-même** (`util/SystemWatch`, étiquette « Système », demandé par
+  l'auteur : « très très très verbeux ») : au démarrage, **pourquoi le processus
+  précédent s'est arrêté** (`ApplicationExitInfo`, Android 11+ : manque de mémoire, gel
+  avec les piles des fils, plantage natif, arrêt forcé, mise à jour) ; un **chien de
+  garde du fil principal** qui note sa pile s'il ne répond plus depuis deux secondes
+  (« Fil principal : BLOQUÉ ») ; GPS coupé ou rallumé, économie d'énergie, Doze, écran,
+  déverrouillage, chargeur, batterie par 5 %, mode avion, heure, fuseau, langue, réseau
+  (Wi-Fi ou données, Internet joignable ou non), température ; **autorisations et
+  restrictions** (« Autorisations », à chaque retour au premier plan si elles ont changé :
+  localisation précise, approximative, « Toujours », notifications, optimisation de la
+  batterie, arrière-plan restreint, compartiment de veille). Rien de cela sous
+  Robolectric. **Satellites** pendant que le GPS tourne (`GnssWatch`, « Satellites » :
+  visibles, utilisés, signal moyen, toutes les 30 s, et la première position).
+  **Images lentes** (`MainActivity.watchSlowFrames`, « Images » : plus de 250 ms, avec la
+  part de mise en page, de dessin et d'envoi). Résumé de chaque import (points, tracés,
+  durée) et de chaque export. Les erreurs avalées sans trace (tâches de démarrage,
+  nettoyages après échec, géoïde, sauvegarde, notification de reprise) sont notées.
+  **Pas de requêtes SQL** : un import en écrit des millions, le journal de 50 Mo n'en
+  garderait rien d'autre.
 - Onglets, fiche détail, outil ouvert, page des paramètres, dialogues et feuilles ouverts
   et fermés ; touches (retour) ; cycle de vie des activités ; alertes mémoire ; chaque
   réglage modifié ; un état des lieux toutes les cinq minutes.
@@ -960,6 +979,16 @@ changeait d'un coup :
   première lecture du KML = 10 %), porté par `TrackRepository.importProgress` pour
   survivre à un changement d'onglet ; bouton désactivé pendant l'import. Taille du
   fichier inconnue : barre indéterminée. Captures `historique_import`.
+- **Barre de progression des outils et de l'export** : `TrackRepository.operationProgress`
+  (`beginOperation`, `OperationProgress` : lecture des points pour la première moitié,
+  écriture pour la seconde ; le nettoyage, qui écrit en lisant, fait toute la barre ; la
+  fusion, toute en recopie, aussi). La recopie SQL est découpée en tranches d'identifiants
+  successives (`copyPointRangeChunked`, `copyChunkIds` = 30 000, 3 dans les tests des
+  outils pour qu'ils passent par plusieurs tranches) : même résultat, ordre des
+  identifiants gardé (invariant 5). L'écran d'attente des outils (`BusyState`) montre la
+  vague qui se remplit et le pourcentage ; la fiche d'un parcours remplace ses boutons
+  par « Export en cours… n % » (`TrackViewModel.exportingTrackId`). Captures
+  `outils_attente`, `detail_export_en_cours`.
 - Petites : coche de sélection qui « éclot » (ressort), bouton « Corbeille » qui se
   déplie et dont l'icône secoue à chaque parcours qui y entre, halo qui pulse autour
   de la pastille d'enregistrement du dock (seulement pendant un enregistrement vu d'un
@@ -1032,9 +1061,9 @@ réseau) et ombres peu fidèles.
 ## État actuel
 
 - `assembleDebug` et `testDebugUnitTest` passent.
-- 261 tests unitaires en 29 suites : `ScreensScreenshotTest` (41, captures seules —
+- 264 tests unitaires en 29 suites : `ScreensScreenshotTest` (43, captures seules —
   voir « Refonte de l'interface »), `Iso8601Test` (16), `UpdateManifestTest` (16),
-  `CleanTrackTest` (15), `SplitTrackTest` (13), `CutPortionTest` (19), `ExtendTrackTest` (5), `TrashTest` (11), `DebugLogTest` (5), `TouchLogTest` (2), `BearingTest` (10),
+  `CleanTrackTest` (15), `SplitTrackTest` (14), `CutPortionTest` (19), `ExtendTrackTest` (5), `TrashTest` (11), `DebugLogTest` (5), `TouchLogTest` (2), `BearingTest` (10),
   `SolarTimesTest` (9), `KmlColorTest` (8), `AltitudeSmootherTest` (7), `KmlExportTest` (16), `KmlRoundTripTest` (5),
   `RecordingGuardsTest` (7), `KmlStyleTableTest` (8), `TrackSegmentsTest` (7),
   `CoordinateTokenizerTest` (6), `DarkTilesColorFilterTest` (6),

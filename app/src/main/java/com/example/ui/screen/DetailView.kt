@@ -307,6 +307,30 @@ fun DetailView(
                     .navigationBarsPadding()
                     .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp)
             ) {
+                val exportingId by viewModel.exportingTrackId.collectAsState()
+                if (exportingId == currentTrack.id) {
+                    // Pendant l'export, la barre d'avancement prend la place des deux
+                    // boutons : une dizaine de secondes sur un gros fichier, sans signe
+                    // de vie jusque-là.
+                    val fraction by viewModel.operationProgress.collectAsState()
+                    val shown by androidx.compose.animation.core.animateFloatAsState(
+                        fraction ?: 0f, androidx.compose.animation.core.tween(400), label = "export_progress"
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp)
+                            .testTag("export_progress"),
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            stringResource(R.string.export_progress, ((fraction ?: 0f) * 100).toInt()),
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                        com.example.ui.component.WaveProgress(progress = shown, modifier = Modifier.padding(top = 6.dp))
+                    }
+                    return@Row
+                }
                 if (!isCurrentRecording) {
                     BottomAction(
                         text = stringResource(R.string.detail_resume_track),

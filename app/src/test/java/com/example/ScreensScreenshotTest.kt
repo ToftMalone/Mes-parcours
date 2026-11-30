@@ -356,6 +356,29 @@ class ScreensScreenshotTest {
         shoot("detail_export", false)
     }
 
+    @Test fun detail_export_en_cours() {
+        seed()
+        repository.showOperationProgressForTesting(0.42f)
+        viewModel.showExportingForTesting(1L)
+        detail(1, false); waitForTag("export_progress")
+        shoot("detail_export_en_cours", false)
+    }
+
+    @Test fun outils_attente() {
+        repository.showOperationProgressForTesting(0.42f)
+        compose.setContent {
+            MyApplicationTheme(darkTheme = false) {
+                androidx.compose.foundation.layout.Box(
+                    androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.material3.MaterialTheme.colorScheme.background)
+                ) {
+                    com.example.ui.screen.BusyState("Découpage en cours…", "Retrait de la portion choisie", 0.42f)
+                }
+            }
+        }
+        waitForTag("tool_progress")
+        shoot("outils_attente", false)
+    }
+
     @Test fun detail_vide() {
         runBlocking { db.trackDao.insertTrack(Track(name = "Balade des bords de Loire", startTime = 1_789_600_000_000L)) }
         detail(1, false)

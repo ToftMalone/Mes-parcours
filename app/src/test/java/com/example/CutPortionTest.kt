@@ -41,6 +41,9 @@ class CutPortionTest {
             .allowMainThreadQueries()
             .build()
         repository = TrackRepository.createForTesting(db)
+        // Recopie en tranches de trois identifiants : chaque outil passe par plusieurs
+        // tranches, comme sur un vrai fichier de millions de points.
+        repository.copyChunkIds = 3
     }
 
     @After

@@ -554,6 +554,9 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
         onError: (String) -> Unit
     ) {
         DebugLog.i("Action", "Fusionner $trackIds dans #$destinationTrackId « $mergedName »")
+        // Barre à zéro avant même le lancement : l'écran d'attente ne doit pas
+        // montrer, un instant, l'avancement de l'opération précédente.
+        repository.resetOperationProgress()
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             try {
                 val mergedId = repository.mergeAndSaveTracks(trackIds, destinationTrackId, mergedName)
@@ -596,6 +599,9 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
         onError: (String) -> Unit
     ) {
         DebugLog.i("Action", "Prolonger #$trackId : ${taps.size} appuis, depuis $from, à la fin $atEnd, supprimer l'original $deleteSource")
+        // Barre à zéro avant même le lancement : l'écran d'attente ne doit pas
+        // montrer, un instant, l'avancement de l'opération précédente.
+        repository.resetOperationProgress()
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             try {
                 val id = if (from != null) repository.extendFromPoint(trackId, from, taps, newName, deleteSource)
@@ -715,6 +721,9 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
         onError: (String) -> Unit
     ) {
         DebugLog.i("Action", "Retirer une portion de #$trackId : de $from à $to, supprimer l'original $deleteSource")
+        // Barre à zéro avant même le lancement : l'écran d'attente ne doit pas
+        // montrer, un instant, l'avancement de l'opération précédente.
+        repository.resetOperationProgress()
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             try {
                 val newTrackIds = repository.cutPortion(trackId, from, to, baseName, deleteSource)
@@ -740,6 +749,9 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
         onError: (String) -> Unit
     ) {
         DebugLog.i("Action", "Découper #$trackId : mode $mode, écart $gapMillis ms, supprimer l'original $deleteSource")
+        // Barre à zéro avant même le lancement : l'écran d'attente ne doit pas
+        // montrer, un instant, l'avancement de l'opération précédente.
+        repository.resetOperationProgress()
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             try {
                 val newTrackIds = repository.splitTrack(
@@ -780,6 +792,9 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
         onError: (String) -> Unit
     ) {
         DebugLog.i("Action", "Nettoyer #$trackId : arrêts de $minStopSeconds s et plus, supprimer l'original $deleteSource")
+        // Barre à zéro avant même le lancement : l'écran d'attente ne doit pas
+        // montrer, un instant, l'avancement de l'opération précédente.
+        repository.resetOperationProgress()
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             try {
                 val result = repository.removeStationaryPoints(
@@ -816,12 +831,39 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
         KML(".kml")
     }
 
+    /** Avancement de l'opération longue en cours (outil, export) : voir [TrackRepository.operationProgress]. */
+    val operationProgress: StateFlow<Float?> = repository.operationProgress
+
+    private val _exportingTrackId = MutableStateFlow<Long?>(null)
+
+    /** Le parcours en cours d'export, null sinon : la fiche montre alors la barre d'avancement. */
+    val exportingTrackId: StateFlow<Long?> = _exportingTrackId.asStateFlow()
+
+    /** Pour les captures d'écran : un export figé en cours. */
+    @androidx.annotation.VisibleForTesting
+    internal fun showExportingForTesting(trackId: Long?) {
+        _exportingTrackId.value = trackId
+    }
+
     private suspend fun writeTrack(track: Track, out: Appendable, format: ExportFormat) {
+        val progress = repository.beginOperation(track.id, readShare = 0f)
+        // Le KML lit les points deux fois (voir Exporter.writeKml) : chaque lecture
+        // fait la moitié de la barre ; le GPX, une seule, fait toute la barre.
+        val passes = if (format == ExportFormat.KML) 2 else 1
+        val perPass = progress.totalPoints.coerceAtLeast(1L)
+        var done = 0L
+        val counted: ((com.example.data.model.TrackPoint) -> Unit) -> ((com.example.data.model.TrackPoint) -> Unit) = { action ->
+            { point ->
+                action(point)
+                done++
+                if (done % 2_000L == 0L) progress.written(done.toFloat() / (perPass * passes))
+            }
+        }
         when (format) {
             ExportFormat.GPX -> {
                 val writer = Exporter.GpxWriter(out)
                 writer.start(track)
-                repository.forEachPoint(track.id) { writer.add(it) }
+                repository.forEachPoint(track.id, action = counted { writer.add(it) })
                 writer.finish()
             }
             ExportFormat.KML -> {
@@ -830,9 +872,10 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
                     track,
                     repository.getPlacemarks(track.id),
                     com.example.util.TrackStylePreferences.getThicknessDp(appContext)
-                ) { action -> repository.forEachPoint(track.id, action = action) }
+                ) { action -> repository.forEachPoint(track.id, action = counted(action)) }
             }
         }
+        DebugLog.i("Action", "Export écrit : $done points lus en $passes lecture(s)")
     }
 
     private fun exportToUri(
@@ -844,6 +887,10 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
         onError: (String) -> Unit
     ) {
         DebugLog.i("Action", "Exporter « ${track.name} » (#${track.id}) en $format vers $uri")
+        // Barre à zéro avant même le lancement : l'écran d'attente ne doit pas
+        // montrer, un instant, l'avancement de l'opération précédente.
+        repository.resetOperationProgress()
+        _exportingTrackId.value = track.id
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val finalUri = ensureUriExtension(context, uri, format.extension)
@@ -863,6 +910,8 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
                 kotlinx.coroutines.withContext(Dispatchers.Main) {
                     onError(e.userMessage(context, R.string.err_export_failed))
                 }
+            } finally {
+                _exportingTrackId.value = null
             }
         }
     }

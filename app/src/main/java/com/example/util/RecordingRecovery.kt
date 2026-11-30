@@ -73,6 +73,7 @@ object RecordingRecovery {
         // Sans l'autorisation des notifications (Android 13+), notify() ne fait rien :
         // le parcours se retrouvera quand même en pause à l'ouverture.
         runCatching { manager.notify(NOTIFICATION_ID, notification) }
+            .onFailure { com.example.util.DebugLog.w("Service", "Notification de reprise impossible", it) }
     }
 
     private fun isGranted(context: Context, permission: String): Boolean =

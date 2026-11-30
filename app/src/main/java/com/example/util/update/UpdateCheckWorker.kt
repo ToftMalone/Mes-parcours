@@ -149,7 +149,7 @@ class UpdateCheckWorker(
                     ExistingPeriodicWorkPolicy.KEEP,
                     request
                 )
-            }
+            }.onFailure { com.example.util.DebugLog.w(LOG_TAG, "Recherche en tâche de fond impossible à programmer", it) }
         }
     }
 }

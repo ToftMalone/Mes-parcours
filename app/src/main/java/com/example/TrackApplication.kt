@@ -53,16 +53,16 @@ class TrackApplication : Application() {
             // au démarrage du processus (voir TrackRepository.importTrackFromUri).
             runCatching {
                 TrackRepository.getInstance(this@TrackApplication).cleanupInterruptedImports()
-            }
+            }.onFailure { DebugLog.e("Démarrage", "Nettoyage des imports interrompus : échec", it) }
             runCatching {
                 TrackRepository.getInstance(this@TrackApplication)
                     .backfillDisplayColors(this@TrackApplication)
-            }
+            }.onFailure { DebugLog.e("Démarrage", "Reprise des couleurs : échec", it) }
             // La corbeille se vide d'elle-même : ce qui y a passé trente jours est
             // effacé au démarrage (voir Track.deletedAt).
             runCatching {
                 TrackRepository.getInstance(this@TrackApplication).purgeTrash()
-            }
+            }.onFailure { DebugLog.e("Démarrage", "Purge de la corbeille : échec", it) }
             // Puis la borne de place, et la place libérée rendue au téléphone même quand
             // rien n'a expiré : une base gonflée par une version d'avant la borne (ou un
             // effacement fait téléphone plein) se rétrécit ainsi au lancement suivant.
@@ -70,7 +70,7 @@ class TrackApplication : Application() {
                 val repository = TrackRepository.getInstance(this@TrackApplication)
                 repository.enforceTrashLimit()
                 repository.compactDatabase()
-            }
+            }.onFailure { DebugLog.e("Démarrage", "Borne de la corbeille ou compactage de la base : échec", it) }
         }
     }
 
@@ -80,12 +80,19 @@ class TrackApplication : Application() {
      * état des lieux toutes les cinq minutes (mémoire, place libre).
      */
     private fun installDebugObservers() {
+        // Le téléphone lui-même : arrêts précédents, fil principal bloqué, GPS, réseau,
+        // batterie, veille, température (voir SystemWatch).
+        com.example.util.SystemWatch.install(this)
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             private fun log(activity: android.app.Activity, event: String) =
                 DebugLog.i("Cycle", "${activity.javaClass.simpleName} : $event")
             override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) =
                 log(a, if (b == null) "créée" else "recréée (état restauré)")
-            override fun onActivityStarted(a: android.app.Activity) = log(a, "visible")
+            override fun onActivityStarted(a: android.app.Activity) {
+                log(a, "visible")
+                // Une autorisation retirée dans les réglages d'Android entre deux ouvertures.
+                com.example.util.SystemWatch.logPermissionsIfChanged(a)
+            }
             override fun onActivityResumed(a: android.app.Activity) = log(a, "au premier plan")
             override fun onActivityPaused(a: android.app.Activity) = log(a, "en pause")
             override fun onActivityStopped(a: android.app.Activity) = log(a, "cachée")
@@ -119,6 +126,16 @@ class TrackApplication : Application() {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
-        DebugLog.i("Cycle", "Configuration changée : orientation ${newConfig.orientation}, mode nuit ${newConfig.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK}")
+        val night = when (newConfig.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) {
+            android.content.res.Configuration.UI_MODE_NIGHT_YES -> "sombre"
+            android.content.res.Configuration.UI_MODE_NIGHT_NO -> "clair"
+            else -> "?"
+        }
+        DebugLog.i(
+            "Cycle",
+            "Configuration changée : orientation ${if (newConfig.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE) "paysage" else "portrait"}, " +
+                "thème d'Android $night, taille du texte ×${newConfig.fontScale}, densité ${newConfig.densityDpi} ppp, " +
+                "écran ${newConfig.screenWidthDp}×${newConfig.screenHeightDp} dp, langue ${newConfig.locales[0]}"
+        )
     }
 }

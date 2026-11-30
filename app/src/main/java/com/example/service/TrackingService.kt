@@ -499,6 +499,7 @@ class TrackingService : Service() {
         simulationJob?.cancel()
         simulationJob = null
         appliedLowPower = null
+        com.example.util.GnssWatch.stop(this)
         if (isLocationUpdatesActive) {
             try {
                 fusedLocationClient.removeLocationUpdates(locationCallback)
@@ -514,8 +515,11 @@ class TrackingService : Service() {
         com.example.util.DebugLog.d("Service", "requestLocationUpdates()")
         if (androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
             androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_COARSE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            com.example.util.DebugLog.w("Service", "Positions demandées sans autorisation de localisation : rien ne sera reçu")
             return
         }
+        // Satellites visibles et utilisés, tant que le GPS tourne (voir GnssWatch).
+        com.example.util.GnssWatch.start(this)
 
         // La simulation de coordonnées est un outil de développement : elle fabrique
         // un parcours circulaire fictif à Paris. Elle ne doit JAMAIS s'activer dans une

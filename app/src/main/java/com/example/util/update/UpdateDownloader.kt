@@ -226,8 +226,14 @@ object UpdateDownloader {
                 pm.getPackageArchiveInfo(apk.path, 0)
             }
         } catch (e: Exception) {
+            com.example.util.DebugLog.w(LOG_TAG, "APK illisible par Android", e)
             null
         } ?: return false
+        com.example.util.DebugLog.i(
+            LOG_TAG,
+            "APK téléchargé : paquet ${info.packageName}, version ${PackageInfoCompat.getLongVersionCode(info)}, " +
+                "release installée ${isInstalled(pm, BuildConfig.UPDATE_PACKAGE_NAME)}"
+        )
 
         return info.packageName == BuildConfig.UPDATE_PACKAGE_NAME &&
             PackageInfoCompat.getLongVersionCode(info) == update.versionCode.toLong() &&

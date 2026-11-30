@@ -60,6 +60,8 @@ class AltitudeResolver(context: Context) {
         return resolveWithGeoid(converter, location)
     }
 
+    @Volatile private var geoidFailureLogged = false
+
     @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
     private fun resolveWithGeoid(converter: AltitudeConverter, location: Location): AltitudeFix? {
         // Copie : addMslAltitudeToLocation modifie la position qu'on lui passe, et
@@ -68,9 +70,18 @@ class AltitudeResolver(context: Context) {
         try {
             converter.addMslAltitudeToLocation(appContext, converted)
         } catch (e: IOException) {
-            // Données de géoïde illisibles : on préfère ne rien afficher.
+            // Données de géoïde illisibles : on préfère ne rien afficher. Noté une fois
+            // par processus : la conversion est tentée à chaque position, chaque seconde.
+            if (!geoidFailureLogged) {
+                geoidFailureLogged = true
+                com.example.util.DebugLog.w("Position", "Altitude : géoïde illisible, altitude masquée", e)
+            }
             return null
         } catch (e: IllegalArgumentException) {
+            if (!geoidFailureLogged) {
+                geoidFailureLogged = true
+                com.example.util.DebugLog.w("Position", "Altitude : conversion refusée", e)
+            }
             return null
         }
 

@@ -41,6 +41,9 @@ class SplitTrackTest {
             .allowMainThreadQueries()
             .build()
         repository = TrackRepository.createForTesting(db)
+        // Recopie en tranches de trois identifiants : chaque outil passe par plusieurs
+        // tranches, comme sur un vrai fichier de millions de points.
+        repository.copyChunkIds = 3
     }
 
     @After
@@ -109,6 +112,24 @@ class SplitTrackTest {
             listOf("Voyages (1)", "Voyages (2)", "Voyages (3)"),
             newIds.map { db.trackDao.getTrackById(it)!!.name }
         )
+    }
+
+    @Test
+    fun `l avancement du decoupage arrive au bout`() = runBlocking {
+        val sourceId = createTrack("Voyages", listOf(3 to 0L, 4 to 0L, 2 to 0L))
+        repository.resetOperationProgress()
+
+        repository.splitTrack(
+            sourceTrackId = sourceId,
+            mode = TrackRepository.SplitMode.SEGMENT_BREAKS,
+            gapMillis = 0L,
+            baseName = "Voyages",
+            deleteSource = false
+        )
+
+        // Lecture (la moitié de la barre) puis recopie de tout le parcours, tranche par
+        // tranche (l'autre moitié) : la barre finit pleine.
+        assertEquals(1f, repository.operationProgress.value!!, 0.001f)
     }
 
     @Test
