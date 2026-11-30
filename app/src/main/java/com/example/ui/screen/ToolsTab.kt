@@ -163,12 +163,22 @@ fun ToolsTab(
     BackHandler(enabled = openTool != null) { openTool = null }
 
     val close = { openTool = null }
-    when (openTool) {
-        null -> ToolsMenu(onOpenTool = { openTool = it }, contentPadding = contentPadding, modifier = modifier)
-        Tool.MERGE -> MergeTracksTool(viewModel, onNavigateToDetails, close, modifier)
-        Tool.SPLIT -> SplitTrackTool(viewModel, onOpenHistory, close, modifier)
-        Tool.CLEAN -> CleanTrackTool(viewModel, onNavigateToDetails, close, modifier)
-        Tool.EXTEND -> ExtendTrackTool(viewModel, onNavigateToDetails, close, modifier)
+    // L'outil s'ouvre en glissant depuis la droite, comme la fiche d'un parcours, et
+    // repart par où il est venu. Il apparaissait d'un coup.
+    androidx.compose.animation.AnimatedContent(
+        targetState = openTool,
+        transitionSpec = { com.example.ui.component.pushTransition(forward = targetState != null) },
+        label = "tool_transition"
+    ) { tool ->
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            when (tool) {
+                null -> ToolsMenu(onOpenTool = { openTool = it }, contentPadding = contentPadding, modifier = modifier)
+                Tool.MERGE -> MergeTracksTool(viewModel, onNavigateToDetails, close, modifier)
+                Tool.SPLIT -> SplitTrackTool(viewModel, onOpenHistory, close, modifier)
+                Tool.CLEAN -> CleanTrackTool(viewModel, onNavigateToDetails, close, modifier)
+                Tool.EXTEND -> ExtendTrackTool(viewModel, onNavigateToDetails, close, modifier)
+            }
+        }
     }
 }
 

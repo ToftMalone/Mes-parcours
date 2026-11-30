@@ -144,6 +144,27 @@ class KmlRoundTripTest {
     }
 
     @Test
+    fun `l'avancement de l'import monte de zero a un sans jamais reculer`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        // Assez de points pour que l'avancement passe par de nombreux pour cent.
+        val coordinates = (0 until 20_000).joinToString(" ") { "6.${it.toString().padStart(5, '0')},45.0,0" }
+        val file = File(context.cacheDir, "gros.kml")
+        file.writeText(
+            "<?xml version=\"1.0\"?><kml xmlns=\"http://www.opengis.net/kml/2.2\"><Document><Placemark>" +
+                "<LineString><coordinates>$coordinates</coordinates></LineString></Placemark></Document></kml>"
+        )
+        val steps = mutableListOf<Float?>()
+        Importer.importFromUri(context, Uri.fromFile(file), 7L, onProgress = { steps += it }) { }
+
+        val known = steps.filterNotNull()
+        assertTrue("taille connue : jamais d'indéterminé", steps.none { it == null })
+        assertTrue("plusieurs pas : ${known.size}", known.size >= 5)
+        assertTrue("jamais en arrière", known.zipWithNext().all { (a, b) -> b >= a })
+        assertTrue("la première lecture ne passe pas le dixième", known.any { it <= 0.1f })
+        assertTrue("finit au bout", known.last() >= 0.99f)
+    }
+
+    @Test
     fun `un KML aux dossiers imbriques a l'exces est refuse`() {
         // Chaque dossier ouvert allonge le chemin recopié dans chaque tracé : un
         // fichier piégé faisait écrire des mégaoctets par tracé, jusqu'à remplir le

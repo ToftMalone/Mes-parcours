@@ -149,6 +149,11 @@ object Importer {
          * identifiant, que ses points porteront. Null : rien n'est retenu.
          */
         onPlacemark: ((TrackPlacemark) -> Long)? = null,
+        /**
+         * Avancement de 0 à 1, à chaque pour cent gagné ; null une fois, au départ, si
+         * la taille du fichier est inconnue (avancement indéterminé).
+         */
+        onProgress: ((Float?) -> Unit)? = null,
         onBatch: (List<TrackPoint>) -> Unit
     ): ImportSummary? {
         com.example.util.DebugLog.d("Import", "importFromUri(uri=$uri, trackId=$trackId)")
@@ -158,6 +163,25 @@ object Importer {
         val isKml = extension == "kml" || isKMLContent(context, uri)
 
         val sink = PointSink(trackId, onBatch)
+
+        // Avancement mesuré en octets lus, ce qui vaut pour le GPX comme pour le KML.
+        // Un KML est lu deux fois : la première lecture (styles, comptage) est bien plus
+        // rapide que la seconde, qui écrit chaque point en base — elle ne compte que
+        // pour un dixième de la barre.
+        val totalBytes = fileSize(context, uri)
+        if (totalBytes <= 0L) onProgress?.invoke(null)
+        var lastPercent = -1
+        fun progressStream(input: InputStream, from: Float, to: Float): InputStream {
+            if (onProgress == null || totalBytes <= 0L) return input
+            return ProgressInputStream(input) { read ->
+                val fraction = from + (to - from) * (read.toFloat() / totalBytes).coerceIn(0f, 1f)
+                val percent = (fraction * 100).toInt()
+                if (percent != lastPercent) {
+                    lastPercent = percent
+                    onProgress(fraction)
+                }
+            }
+        }
 
         // Les styles KML sont relevés par une première lecture, avant les points.
         //
@@ -171,13 +195,14 @@ object Importer {
         // permet de dater le tracé exactement (voir parseKML). Son empreinte mémoire
         // reste de quelques dizaines d'entrées, quelle que soit la taille du fichier.
         val prescan = if (isKml) {
-            context.contentResolver.openInputStream(uri)?.use { prescanKml(it) }
+            context.contentResolver.openInputStream(uri)?.use { prescanKml(progressStream(it, 0f, 0.1f)) }
                 ?: KmlPrescan(KmlStyleTable(), 0L)
         } else {
             KmlPrescan(KmlStyleTable(), 0L)
         }
 
-        val meta = context.contentResolver.openInputStream(uri)?.use { inputStream ->
+        val meta = context.contentResolver.openInputStream(uri)?.use { raw ->
+            val inputStream = progressStream(raw, if (isKml) 0.1f else 0f, 1f)
             if (isKml) {
                 parseKML(inputStream, defaultName, prescan, sink, onPlacemark)
             } else {
@@ -410,6 +435,13 @@ object Importer {
             com.example.util.DebugLog.e("Import", "exception rattrapée (Importer.kt:372)", e)
         }
         return name
+    }
+
+    /** Taille du fichier en octets, ou -1 si le fournisseur ne la connaît pas. */
+    private fun fileSize(context: Context, uri: Uri): Long = try {
+        context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+    } catch (e: Exception) {
+        -1L
     }
 
     private fun isKMLContent(context: Context, uri: Uri): Boolean {
@@ -1137,4 +1169,24 @@ private fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Doub
             Math.sin(dLon / 2) * Math.sin(dLon / 2)
     val c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
     return r * c
+}
+
+/** Compte les octets lus et les signale à [onRead] (total cumulé), sans rien changer au flux. */
+private class ProgressInputStream(
+    input: InputStream,
+    private val onRead: (Long) -> Unit
+) : java.io.FilterInputStream(input) {
+    private var total = 0L
+
+    override fun read(): Int = super.read().also { if (it >= 0) advance(1) }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int =
+        super.read(b, off, len).also { if (it > 0) advance(it.toLong()) }
+
+    override fun skip(n: Long): Long = super.skip(n).also { if (it > 0) advance(it) }
+
+    private fun advance(n: Long) {
+        total += n
+        onRead(total)
+    }
 }

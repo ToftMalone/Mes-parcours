@@ -131,17 +131,26 @@ fun SettingsTab(
     LaunchedEffect(page) { onSubPageChanged(page != SettingsPage.MAIN) }
     BackHandler(enabled = page != SettingsPage.MAIN) { page = SettingsPage.MAIN }
 
-    when (page) {
-        SettingsPage.MAIN -> SettingsMain(
-            modifier = modifier,
-            contentPadding = contentPadding,
-            availableUpdate = availableUpdate,
-            onShowUpdate = onShowUpdate,
-            onOpenChangelog = { page = SettingsPage.CHANGELOG },
-            onOpenAbout = { page = SettingsPage.ABOUT }
-        )
-        SettingsPage.CHANGELOG -> ChangelogPage(availableUpdate, onBack = { page = SettingsPage.MAIN }, modifier = modifier)
-        SettingsPage.ABOUT -> AboutPage(onBack = { page = SettingsPage.MAIN }, modifier = modifier)
+    // Les pages « Nouveautés » et « À propos » s'empilent en glissant, comme un outil.
+    androidx.compose.animation.AnimatedContent(
+        targetState = page,
+        transitionSpec = { com.example.ui.component.pushTransition(forward = targetState != SettingsPage.MAIN) },
+        label = "settings_transition"
+    ) { shown ->
+        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            when (shown) {
+                SettingsPage.MAIN -> SettingsMain(
+                    modifier = modifier,
+                    contentPadding = contentPadding,
+                    availableUpdate = availableUpdate,
+                    onShowUpdate = onShowUpdate,
+                    onOpenChangelog = { page = SettingsPage.CHANGELOG },
+                    onOpenAbout = { page = SettingsPage.ABOUT }
+                )
+                SettingsPage.CHANGELOG -> ChangelogPage(availableUpdate, onBack = { page = SettingsPage.MAIN }, modifier = modifier)
+                SettingsPage.ABOUT -> AboutPage(onBack = { page = SettingsPage.MAIN }, modifier = modifier)
+            }
+        }
     }
 }
 

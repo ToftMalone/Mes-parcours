@@ -942,6 +942,29 @@ tiennent toujours :
   `TrackingTab` et les calques de `MapViewContainer` (repères aux couleurs du thème,
   bandeau des tracés masqués, dialogue « Forcer l'affichage »).
 
+**Animations ajoutées après la 2.3.18**, à la demande de l'auteur, là où un écran
+changeait d'un coup :
+
+- **Changement d'onglet** (`MainScreen`) : fondu enchaîné, le nouvel onglet glisse un
+  peu du côté de son bouton dans le dock (`TAB_ORDER`). Le fondu porte sur l'onglet
+  entier, donc ne tranche aucune ombre.
+- **Outil ouvert / fermé, pages « Nouveautés » et « À propos »** : glissement de page
+  empilée (`pushTransition`, `Expressive.kt`), comme la fiche d'un parcours, sur fond
+  opaque, sans fondu.
+- **Bouton d'import ↔ barre de sélection** (`HistoryTab`) : l'un descend, l'autre monte
+  (`SlideUpPresence` : translation seule, ni fondu ni rognage, pour garder les ombres).
+- **Barre de progression de l'import** : le bouton « Importer » devient une carte
+  « Import en cours… n % » avec la vague de `WaveProgress`, puis redevient bouton
+  (`animateContentSize` à l'intérieur de la surface, jamais sur elle : il rogne, donc
+  trancherait l'ombre). Avancement mesuré en octets lus (`Importer.ProgressInputStream`,
+  première lecture du KML = 10 %), porté par `TrackRepository.importProgress` pour
+  survivre à un changement d'onglet ; bouton désactivé pendant l'import. Taille du
+  fichier inconnue : barre indéterminée. Captures `historique_import`.
+- Petites : coche de sélection qui « éclot » (ressort), bouton « Corbeille » qui se
+  déplie et dont l'icône secoue à chaque parcours qui y entre, halo qui pulse autour
+  de la pastille d'enregistrement du dock (seulement pendant un enregistrement vu d'un
+  autre onglet : c'est la seule horloge d'animation permanente ajoutée).
+
 **Écarts volontaires à la maquette**, pour ne rien promettre que l'application ne
 fait pas :
 
@@ -1009,10 +1032,10 @@ réseau) et ombres peu fidèles.
 ## État actuel
 
 - `assembleDebug` et `testDebugUnitTest` passent.
-- 258 tests unitaires en 29 suites : `ScreensScreenshotTest` (39, captures seules —
+- 261 tests unitaires en 29 suites : `ScreensScreenshotTest` (41, captures seules —
   voir « Refonte de l'interface »), `Iso8601Test` (16), `UpdateManifestTest` (16),
   `CleanTrackTest` (15), `SplitTrackTest` (13), `CutPortionTest` (19), `ExtendTrackTest` (5), `TrashTest` (11), `DebugLogTest` (5), `TouchLogTest` (2), `BearingTest` (10),
-  `SolarTimesTest` (9), `KmlColorTest` (8), `AltitudeSmootherTest` (7), `KmlExportTest` (16), `KmlRoundTripTest` (4),
+  `SolarTimesTest` (9), `KmlColorTest` (8), `AltitudeSmootherTest` (7), `KmlExportTest` (16), `KmlRoundTripTest` (5),
   `RecordingGuardsTest` (7), `KmlStyleTableTest` (8), `TrackSegmentsTest` (7),
   `CoordinateTokenizerTest` (6), `DarkTilesColorFilterTest` (6),
   `DesignSystemScreenshotTest` (6, captures seules), `ElevationAccumulatorTest` (6),

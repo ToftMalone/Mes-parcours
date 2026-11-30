@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -517,6 +518,50 @@ fun AppMessageHost(
             }
         }
     }
+}
+
+// ------------------------------------------------------------------ Apparitions
+
+/**
+ * Transition d'une page qu'on empile (outil ouvert, page de réglages) : elle entre par
+ * la droite et repart par la droite, la page d'en dessous recule d'un cinquième.
+ * Celle de la fiche d'un parcours (`MainScreen`), sans fondu pour la même raison :
+ * deux pages opaques qui glissent l'une sur l'autre ne laissent rien voir entre elles.
+ * Chaque page doit donc avoir un fond opaque.
+ */
+fun pushTransition(forward: Boolean): androidx.compose.animation.ContentTransform =
+    if (forward) {
+        androidx.compose.animation.slideInHorizontally(tween(220)) { it } togetherWith
+            androidx.compose.animation.slideOutHorizontally(tween(220)) { -it / 5 }
+    } else {
+        androidx.compose.animation.slideInHorizontally(tween(220)) { -it / 5 } togetherWith
+            androidx.compose.animation.slideOutHorizontally(tween(220)) { it }
+    }
+
+/**
+ * Fait monter [content] depuis le bas de l'écran quand [visible] devient vrai, et l'y
+ * fait redescendre ensuite ; retiré de la composition une fois caché.
+ *
+ * **Une translation seule, sans fondu ni rognage** : c'est ce qui permet d'animer un
+ * élément qui porte une ombre (bouton flottant, barre d'actions). `AnimatedVisibility`
+ * rogne son contenu et un fondu le compose dans un tampon à sa taille : l'un comme
+ * l'autre tranchent l'ombre (voir « L'ombre tranchée » dans CLAUDE.md). Même mécanique
+ * que le dock (`FloatingDockHost`).
+ */
+@Composable
+fun SlideUpPresence(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val hidden = with(androidx.compose.ui.platform.LocalDensity.current) { 280.dp.toPx() }
+    val offset = remember { androidx.compose.animation.core.Animatable(if (visible) 0f else hidden) }
+    androidx.compose.runtime.LaunchedEffect(visible) {
+        if (visible) offset.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.75f, stiffness = 420f))
+        else offset.animateTo(hidden, tween(220))
+    }
+    if (!visible && offset.value >= hidden) return
+    Box(modifier.graphicsLayer { translationY = offset.value }) { content() }
 }
 
 // ------------------------------------------------------------------ Progression

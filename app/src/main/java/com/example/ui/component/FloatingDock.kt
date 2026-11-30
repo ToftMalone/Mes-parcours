@@ -5,6 +5,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -169,17 +170,41 @@ fun FloatingDock(
 }
 
 @Composable
-private fun StatusDot(color: Color, ring: Color, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .offset(x = 5.dp, y = (-3).dp)
-            .size(12.dp)
-            .clip(CircleShape)
-            .background(ring)
-            .padding(2.dp)
-            .clip(CircleShape)
-            .background(color)
-    )
+private fun StatusDot(color: Color, ring: Color, modifier: Modifier = Modifier, pulse: Boolean = false) {
+    Box(modifier.offset(x = 5.dp, y = (-3).dp).size(12.dp), contentAlignment = Alignment.Center) {
+        if (pulse) {
+            // Un halo s'élargit et s'efface autour du point, comme un signal : un
+            // enregistrement tourne pendant qu'on regarde ailleurs. L'horloge
+            // d'animation ne tourne que dans ce cas (voir « Audit batterie de la 1.2 »).
+            val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "rec_pulse")
+            val t by transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = androidx.compose.animation.core.infiniteRepeatable(tween(1400)),
+                label = "rec_pulse_t"
+            )
+            Box(
+                Modifier
+                    .size(12.dp)
+                    .graphicsLayer {
+                        scaleX = 1f + 1.2f * t
+                        scaleY = 1f + 1.2f * t
+                        alpha = 0.55f * (1f - t)
+                    }
+                    .clip(CircleShape)
+                    .background(color)
+            )
+        }
+        Box(
+            Modifier
+                .size(12.dp)
+                .clip(CircleShape)
+                .background(ring)
+                .padding(2.dp)
+                .clip(CircleShape)
+                .background(color)
+        )
+    }
 }
 
 @Composable
@@ -221,7 +246,8 @@ private fun DockTab(
                 StatusDot(
                     badge, container,
                     Modifier.align(Alignment.TopEnd)
-                        .then(if (destination.route == "parametres") Modifier.testTag("settings_update_badge") else Modifier)
+                        .then(if (destination.route == "parametres") Modifier.testTag("settings_update_badge") else Modifier),
+                    pulse = destination.route == "enregistrer"
                 )
             }
         }

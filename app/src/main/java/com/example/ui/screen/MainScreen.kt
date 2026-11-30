@@ -457,7 +457,24 @@ fun MainScreen(
                 Box(
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    when (currentTab) {
+                    // Changement d'onglet en « fondu enchaîné » (Material) : l'onglet quitté
+                    // s'efface vite, le nouveau arrive en glissant un peu du côté de son
+                    // bouton dans le dock. Il se faisait d'un coup. Pas de grand
+                    // glissement ici : contrairement à la fiche, rien ne s'empile.
+                    // Le fondu porte sur l'onglet entier, à la taille de l'écran : les
+                    // ombres de ses cartes ne sont pas tranchées (voir « L'ombre tranchée »).
+                    AnimatedContent(
+                        targetState = currentTab,
+                        transitionSpec = {
+                            val direction = if (TAB_ORDER.indexOf(targetState) >= TAB_ORDER.indexOf(initialState)) 1 else -1
+                            (fadeIn(tween(210, delayMillis = 70)) +
+                                slideInHorizontally(tween(280)) { direction * it / 14 }) togetherWith
+                                fadeOut(tween(90))
+                        },
+                        label = "tab_transition",
+                        modifier = Modifier.fillMaxSize()
+                    ) { tab ->
+                    when (tab) {
                         "enregistrer" -> {
                             TrackingTab(
                                 viewModel = viewModel,
@@ -523,6 +540,7 @@ fun MainScreen(
                                 onSubPageChanged = { settingsSubPageOpen = it }
                             )
                         }
+                    }
                     }
                 }
             }
@@ -596,3 +614,6 @@ fun MainScreen(
     }
     }
 }
+
+/** Ordre des onglets dans le dock : le nouvel onglet arrive du côté de son bouton. */
+private val TAB_ORDER = listOf("enregistrer", "historique", "outils", "parametres")

@@ -399,7 +399,33 @@ class TrackRepository private constructor(private val database: AppDatabase) {
      * échec la supprime avec ses points, et [cleanupInterruptedImports] rattrape au
      * lancement suivant celle d'un import tué avec l'application.
      */
+    /**
+     * Avancement de l'import en cours, null hors import. [ImportProgress.fraction] est
+     * null quand la taille du fichier est inconnue. Vit ici et non dans l'écran : on
+     * peut changer d'onglet pendant l'import et retrouver la barre au retour.
+     */
+    data class ImportProgress(val fraction: Float?)
+
+    private val _importProgress = MutableStateFlow<ImportProgress?>(null)
+    val importProgress: StateFlow<ImportProgress?> = _importProgress.asStateFlow()
+
+    /** Pour les captures d'écran : un import figé à [fraction]. */
+    @androidx.annotation.VisibleForTesting
+    fun showImportProgressForTesting(fraction: Float?) {
+        _importProgress.value = ImportProgress(fraction)
+    }
+
     suspend fun importTrackFromUri(context: Context, uri: android.net.Uri): Long =
+        withContext(Dispatchers.IO) {
+            _importProgress.value = ImportProgress(0f)
+            try {
+                importTrackFromUriTracked(context, uri)
+            } finally {
+                _importProgress.value = null
+            }
+        }
+
+    private suspend fun importTrackFromUriTracked(context: Context, uri: android.net.Uri): Long =
         withContext(Dispatchers.IO) {
             val placeholder = Track(
                 name = "…",
@@ -412,7 +438,8 @@ class TrackRepository private constructor(private val database: AppDatabase) {
             try {
                 val summary = Importer.importFromUri(
                     context, uri, trackId,
-                    onPlacemark = { trackDao.insertPlacemarkBlocking(it) }
+                    onPlacemark = { trackDao.insertPlacemarkBlocking(it) },
+                    onProgress = { _importProgress.value = ImportProgress(it) }
                 ) { batch ->
                     trackDao.insertTrackPointsBlocking(batch)
                 } ?: throw Importer.ImportException(R.string.err_import_unreadable)

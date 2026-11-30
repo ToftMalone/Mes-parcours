@@ -4,6 +4,8 @@ import androidx.annotation.StringRes
 import com.example.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -152,6 +154,7 @@ fun HistoryTab(
     var showTrash by remember { mutableStateOf(false) }
     val trashed by viewModel.trashedTracks.collectAsState()
     val trashProgress by viewModel.trashEraseProgress.collectAsState()
+    val importProgress by viewModel.importProgress.collectAsState()
     var confirmBulkMerge by remember { mutableStateOf(false) }
     val exitSelection = {
         selecting = false
@@ -273,13 +276,39 @@ fun HistoryTab(
                             )
                         }
                     } else {
-                        // La corbeille n'apparaît que lorsqu'elle contient quelque chose.
-                        if (trashed.isNotEmpty()) {
+                        // La corbeille n'apparaît que lorsqu'elle contient quelque chose : elle
+                        // se déplie quand on y met le premier parcours, se replie une fois
+                        // vidée. Pas d'ombre sur ce bouton : le fondu ne tranche rien.
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = trashed.isNotEmpty(),
+                            enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.expandHorizontally(),
+                            exit = androidx.compose.animation.fadeOut() + androidx.compose.animation.shrinkHorizontally()
+                        ) {
                             TextButton(
                                 onClick = { showTrash = true },
                                 modifier = Modifier.testTag("history_open_trash")
                             ) {
-                                Icon(Icons.Rounded.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                                // Le bouton secoue sa corbeille à chaque parcours qui y entre.
+                                val shake = remember { Animatable(0f) }
+                                var lastCount by remember { mutableStateOf(trashed.size) }
+                                LaunchedEffect(trashed.size) {
+                                    if (trashed.size > lastCount) {
+                                        shake.snapTo(0f)
+                                        shake.animateTo(0f, androidx.compose.animation.core.keyframes {
+                                            durationMillis = 420
+                                            -14f at 70
+                                            12f at 160
+                                            -8f at 250
+                                            4f at 330
+                                        })
+                                    }
+                                    lastCount = trashed.size
+                                }
+                                Icon(
+                                    Icons.Rounded.Delete,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = shake.value }
+                                )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     trashProgress?.let { stringResource(R.string.trash_button_emptying, it) }
@@ -357,25 +386,30 @@ fun HistoryTab(
             }
         }
 
-        if (selecting) {
+        // La barre d'actions de la sélection et le bouton d'import se relaient en
+        // glissant : l'un descend quand l'autre monte, au lieu de s'échanger d'un coup.
+        com.example.ui.component.SlideUpPresence(
+            visible = selecting,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(start = 16.dp, end = 16.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp)
+        ) {
             SelectionActionBar(
                 count = selectedTracks.size,
                 canMerge = mergeable.size >= 2,
                 onShow = { viewModel.setTracksShownOnMap(selectedTracks, true) },
                 onHide = { viewModel.setTracksShownOnMap(selectedTracks, false) },
                 onMerge = { confirmBulkMerge = true },
-                onDelete = { confirmBulkDelete = true },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(start = 16.dp, end = 16.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp)
+                onDelete = { confirmBulkDelete = true }
             )
-        } else {
-            ImportFab(
-                onClick = importFile,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp)
-            )
+        }
+        com.example.ui.component.SlideUpPresence(
+            visible = !selecting,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp)
+        ) {
+            ImportFab(onClick = importFile, progress = importProgress)
         }
     }
 
@@ -843,15 +877,29 @@ private fun OutlinedTag(text: String) {
 @Composable
 private fun SelectionCheck(selected: Boolean, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
+    // Cocher remplit la case en couleur et fait « éclore » la coche, qui grossit un
+    // peu au-delà de sa taille puis s'y pose ; décocher la reprend aussitôt.
+    val fill by animateColorAsState(if (selected) colors.primary else Color.Transparent, tween(150), label = "check_fill")
+    val edge by animateColorAsState(if (selected) colors.primary else colors.onSurfaceVariant, tween(150), label = "check_edge")
+    val tick by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = if (selected) spring(dampingRatio = 0.45f, stiffness = 600f) else tween(100),
+        label = "check_tick"
+    )
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(26.dp)
             .clip(RoundedCornerShape(8.dp))
-            .background(if (selected) colors.primary else Color.Transparent)
-            .border(2.dp, if (selected) colors.primary else colors.onSurfaceVariant, RoundedCornerShape(8.dp))
+            .background(fill)
+            .border(2.dp, edge, RoundedCornerShape(8.dp))
     ) {
-        if (selected) Icon(Icons.Rounded.Check, contentDescription = stringResource(R.string.common_selected_cd), tint = colors.onPrimary, modifier = Modifier.size(20.dp))
+        if (tick > 0.01f) Icon(
+            Icons.Rounded.Check,
+            contentDescription = if (selected) stringResource(R.string.common_selected_cd) else null,
+            tint = colors.onPrimary,
+            modifier = Modifier.size(20.dp).graphicsLayer { scaleX = tick; scaleY = tick }
+        )
     }
 }
 
@@ -914,26 +962,100 @@ private fun SelectionAction(
     }
 }
 
-/** Bouton flottant « Importer GPX / KML », au-dessus de la barre de navigation. */
+/**
+ * Bouton flottant « Importer GPX / KML », au-dessus de la barre de navigation.
+ *
+ * **Pendant un import, il devient sa propre barre de progression** : il s'élargit,
+ * affiche le pourcentage et une vague qui avance, puis redevient bouton. Un fichier
+ * Google Earth de 2,9 millions de points prend plus d'une minute et demie, sans rien
+ * à l'écran jusque-là. Le bouton est désactivé le temps de l'import.
+ *
+ * Le changement de taille s'anime **à l'intérieur** de la surface : `animateContentSize`
+ * rogne à ses bornes, et posé sur la surface il trancherait son ombre (voir « L'ombre
+ * tranchée » dans CLAUDE.md).
+ */
 @Composable
-private fun ImportFab(onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun ImportFab(
+    onClick: () -> Unit,
+    progress: com.example.data.repository.TrackRepository.ImportProgress?,
+    modifier: Modifier = Modifier
+) {
     Surface(
         onClick = onClick,
+        enabled = progress == null,
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         shadowElevation = 6.dp,
         modifier = modifier.testTag("import_button")
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier
-                .height(60.dp)
-                .padding(start = 18.dp, end = 22.dp)
-        ) {
-            Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(24.dp))
-            Text(stringResource(R.string.history_import_fab), style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp))
+        Box(Modifier.animateContentSize(spring(dampingRatio = 0.8f, stiffness = 380f))) {
+            if (progress == null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .height(60.dp)
+                        .padding(start = 18.dp, end = 22.dp)
+                ) {
+                    Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(24.dp))
+                    Text(stringResource(R.string.history_import_fab), style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp))
+                }
+            } else {
+                ImportProgressContent(progress.fraction)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ImportProgressContent(fraction: Float?) {
+    // La barre glisse d'un pour cent au suivant au lieu de sauter.
+    val shown by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = fraction ?: 0f,
+        animationSpec = tween(400),
+        label = "import_progress"
+    )
+    // L'icône monte et redescend doucement : le travail continue même quand le
+    // pourcentage marque une pause (fin de lecture des styles, grosses écritures).
+    val bob = androidx.compose.animation.core.rememberInfiniteTransition(label = "import_bob")
+    val lift by bob.animateFloat(
+        initialValue = 0f,
+        targetValue = -3f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            tween(600),
+            androidx.compose.animation.core.RepeatMode.Reverse
+        ),
+        label = "import_lift"
+    )
+    Column(
+        modifier = Modifier
+            .width(260.dp)
+            .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 12.dp)
+            .testTag("import_progress")
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(
+                Icons.Rounded.UploadFile,
+                contentDescription = null,
+                modifier = Modifier.size(24.dp).graphicsLayer { translationY = lift.dp.toPx() }
+            )
+            Text(
+                if (fraction != null) stringResource(R.string.import_progress, (fraction * 100).toInt())
+                else stringResource(R.string.import_progress_unknown),
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp)
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        if (fraction != null) {
+            com.example.ui.component.WaveProgress(
+                progress = shown,
+                trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.15f)
+            )
+        } else {
+            androidx.compose.material3.LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp))
+            )
         }
     }
 }

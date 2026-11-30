@@ -248,6 +248,20 @@ class ScreensScreenshotTest {
         captureScreenRoboImage("src/test/screenshots/refonte/historique_corbeille_vidage_clair.png")
     }
 
+    @Test fun historique_import() {
+        seed()
+        repository.showImportProgressForTesting(0.42f)
+        history(false); waitForTag("import_progress")
+        shoot("historique_import", false)
+    }
+
+    @Test fun historique_import_sombre() {
+        seed()
+        repository.showImportProgressForTesting(0.42f)
+        history(true); waitForTag("import_progress")
+        shoot("historique_import", true)
+    }
+
     @Test fun historique_clair() { seed(); history(false); waitForTag("history_list"); shoot("historique", false) }
     @Test fun historique_sombre() { seed(); history(true); waitForTag("history_list"); shoot("historique", true) }
 
