@@ -651,6 +651,9 @@ private class KmlStyleHandler : DefaultHandler() {
     private var inCoordinates = false
     private val counter = CoordinateTokenizer { _, _, _ -> pointCount++ }
 
+    /** Mêmes coordonnées que la seconde lecture : seulement celles d'un <Placemark>. */
+    private var placemarkDepth = 0
+
     private var styleId: String? = null
     private var styleMapId: String? = null
 
@@ -698,7 +701,8 @@ private class KmlStyleHandler : DefaultHandler() {
             }
             "key" -> if (inPair) inKey = true
             "styleurl" -> if (inPair) inStyleUrl = true
-            "coordinates" -> {
+            "placemark" -> placemarkDepth++
+            "coordinates" -> if (placemarkDepth > 0) {
                 inCoordinates = true
                 counter.reset()
             }
@@ -721,6 +725,7 @@ private class KmlStyleHandler : DefaultHandler() {
 
     override fun endElement(uri: String?, localName: String?, qName: String?) {
         when (kmlTagOf(localName, qName)) {
+            "placemark" -> if (placemarkDepth > 0) placemarkDepth--
             "coordinates" -> if (inCoordinates) {
                 counter.finish()
                 inCoordinates = false
@@ -919,7 +924,13 @@ private class KmlHandler(
                 inLineStyleColor = true
                 colorBuffer.setLength(0)
             }
-            "coordinates" -> {
+            // Seulement dans un <Placemark>. Une image superposée de Google Earth
+            // (<GroundOverlay>) porte ses quatre coins dans un <coordinates> à elle :
+            // importés, ils devenaient un tracé sans nom ni dossier, que l'export
+            // rangeait à la racine sous le nom du fichier, en couleur par défaut — trois
+            // « Mes traces » bleus inconnus chez le père de l'auteur, qui coupaient en
+            // deux son dossier « France ».
+            "coordinates" -> if (inPlacemark) {
                 inCoordinates = true
                 tokenizer.reset()
                 // Chaque géométrie ouvre un tronçon : deux trajets d'un même fichier

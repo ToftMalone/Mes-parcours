@@ -298,6 +298,18 @@ parcours enregistré d'un seul tronçon sort lui aussi en ligne simple. **Tout e
 passe par `writeKml`** : un `KmlWriter` sans première passe retombe sur l'ancienne
 enveloppe systématique.
 
+**Seules les coordonnées d'un `<Placemark>` sont importées** (après la 2.3.18). Le père
+de l'auteur, après une coupe réexportée : trois tracés « Mes traces » bleus, inconnus,
+rangés à la racine, et son dossier « France » coupé en deux. Le journal a montré que la
+coupe gardait bien le tracé d'origine de ses bornes : la cause était à l'import. Une
+image superposée de Google Earth (`<GroundOverlay>`) porte ses quatre coins dans un
+`<coordinates>` (`<gx:LatLonQuad>`) hors de tout Placemark ; importés comme un tracé sans
+`placemarkId`, ils ressortaient sous le nom du fichier, couleur par défaut, et l'export
+devait refermer puis rouvrir le dossier qui les entourait. Les deux lectures (styles et
+points) les ignorent désormais. Un fichier déjà importé garde ces points : le réimporter.
+Les images superposées ne ressortent donc pas de l'application ; l'application ne sait
+pas les afficher.
+
 `TrackRepository` est la **source de vérité** de l'état en direct (`isTracking`,
 `livePoints`, `liveStats`, `gpsStatus`…). Le service écrit, l'interface lit.
 

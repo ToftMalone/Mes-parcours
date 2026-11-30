@@ -59,7 +59,7 @@ class KmlRoundTripTest {
     /** Un fichier comme celui du père de l'auteur : dossiers imbriqués, styles partagés, tracés nommés. */
     private val googleEarthKml = """
         <?xml version="1.0" encoding="UTF-8"?>
-        <kml xmlns="http://www.opengis.net/kml/2.2">
+        <kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2">
         <Document>
           <name>Mes traces</name>
           <Style id="bleu"><LineStyle><color>ffe17d2f</color><width>4</width></LineStyle></Style>
@@ -74,6 +74,9 @@ class KmlRoundTripTest {
               <Placemark><name>Col</name><styleUrl>#bleu</styleUrl>
                 <LineString><coordinates>6.1,45.1,0 6.101,45.101,0</coordinates></LineString></Placemark>
             </Folder>
+            <GroundOverlay><name>Plan du port</name><Icon><href>plan.jpg</href></Icon>
+              <gx:LatLonQuad><coordinates>6.0,43.0,0 6.1,43.0,0 6.1,43.1,0 6.0,43.1,0</coordinates></gx:LatLonQuad>
+            </GroundOverlay>
           </Folder>
           <Folder>
             <name>Etranger</name>
@@ -110,6 +113,9 @@ class KmlRoundTripTest {
         val first = import(context, googleEarthKml, "mes-traces.kml")
 
         assertEquals("Mes traces", first.name)
+        // L'image superposée n'est pas un tracé : ses quatre coins ne sont pas des points.
+        assertEquals(10, first.points.size)
+        assertTrue("aucun point sans tracé d'origine", first.points.all { it.placemarkId != null })
         assertEquals(listOf("France", "Col", "Belgique", "Luxembourg"), first.placemarks.values.map { it.name })
         assertEquals(
             listOf(listOf("France"), listOf("France", "A refaire"), listOf("Etranger"), listOf("Etranger")),
