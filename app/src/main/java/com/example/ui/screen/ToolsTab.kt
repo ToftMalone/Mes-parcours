@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.Icons
 import com.example.data.model.TrackPoint
 import com.example.ui.component.PortionPickerMap
+import com.example.ui.component.aboveDock
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.RangeSlider
@@ -152,7 +153,7 @@ fun ToolsTab(
     onNavigateToDetails: (Long) -> Unit = {},
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
-    /** Un outil ouvert prend tout l'écran : la barre de navigation s'efface. */
+    /** Un outil vient de s'ouvrir ou de se fermer : sert à placer les messages au-dessus de son bouton. */
     onInToolChanged: (Boolean) -> Unit = {},
     onOpenHistory: () -> Unit = {}
 ) {
@@ -164,6 +165,11 @@ fun ToolsTab(
     BackHandler(enabled = openTool != null) { openTool = null }
 
     val close = { openTool = null }
+    // Un outil ouvert n'a pas de marge propre : il s'arrête au-dessus du dock. Chaque page
+    // porte la sienne, fixe : appliquée de l'extérieur selon l'outil ouvert, elle changeait
+    // un tour après lui, donc au début de l'animation — l'outil qu'on refermait perdait sa
+    // marge en repartant, et son bouton d'action plongeait de 92 dp derrière le dock.
+    val toolModifier = modifier.aboveDock()
     // L'outil s'ouvre en glissant depuis la droite, comme la fiche d'un parcours, et
     // repart par où il est venu. Il apparaissait d'un coup.
     androidx.compose.animation.AnimatedContent(
@@ -174,10 +180,10 @@ fun ToolsTab(
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             when (tool) {
                 null -> ToolsMenu(onOpenTool = { openTool = it }, contentPadding = contentPadding, modifier = modifier)
-                Tool.MERGE -> MergeTracksTool(viewModel, onNavigateToDetails, close, modifier)
-                Tool.SPLIT -> SplitTrackTool(viewModel, onOpenHistory, close, modifier)
-                Tool.CLEAN -> CleanTrackTool(viewModel, onNavigateToDetails, close, modifier)
-                Tool.EXTEND -> ExtendTrackTool(viewModel, onNavigateToDetails, close, modifier)
+                Tool.MERGE -> MergeTracksTool(viewModel, onNavigateToDetails, close, toolModifier)
+                Tool.SPLIT -> SplitTrackTool(viewModel, onOpenHistory, close, toolModifier)
+                Tool.CLEAN -> CleanTrackTool(viewModel, onNavigateToDetails, close, toolModifier)
+                Tool.EXTEND -> ExtendTrackTool(viewModel, onNavigateToDetails, close, toolModifier)
             }
         }
     }
@@ -1296,8 +1302,15 @@ private fun SplitTrackTool(
         }
 
         Spacer(modifier = Modifier.height(14.dp))
-        FilledField(baseName, { baseName = it }, stringResource(R.string.split_base_name), "split_base_name_field")
-        if (baseName.isNotBlank()) {
+        // Retirer une portion ne laisse qu'un parcours, qui porte ce nom tel quel : ni « nom
+        // de base » ni aperçu « (1) », « (2) », qui annonçaient des morceaux qui n'existent
+        // que dans la découpe par pause.
+        FilledField(
+            baseName, { baseName = it },
+            stringResource(if (onMap) R.string.tool_result_name_label else R.string.split_base_name),
+            "split_base_name_field"
+        )
+        if (!onMap && baseName.isNotBlank()) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,

@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.ui.component.CookieShape
+import com.example.ui.component.aboveDock
 import com.example.ui.component.LocalAppMessenger
 import com.example.ui.component.MpDialog
 import com.example.ui.component.MpTextButton
@@ -122,14 +123,16 @@ fun SettingsTab(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
     availableUpdate: AvailableUpdate? = null,
-    onShowUpdate: () -> Unit = {},
-    /** Une page de détail prend tout l'écran : la barre de navigation s'efface. */
-    onSubPageChanged: (Boolean) -> Unit = {}
+    onShowUpdate: () -> Unit = {}
 ) {
     var page by remember { mutableStateOf(SettingsPage.MAIN) }
     LaunchedEffect(page) { com.example.util.DebugLog.i("Écran", "Page des paramètres : $page") }
-    LaunchedEffect(page) { onSubPageChanged(page != SettingsPage.MAIN) }
     BackHandler(enabled = page != SettingsPage.MAIN) { page = SettingsPage.MAIN }
+    // Une page de détail n'a pas de marge propre : elle s'arrête au-dessus du dock, et
+    // porte cette marge elle-même — appliquée de l'extérieur, elle changeait au début de
+    // l'animation de retour, et la page qui repartait plongeait derrière le dock (comme
+    // un outil, voir ToolsTab).
+    val subPageModifier = modifier.aboveDock()
 
     // Les pages « Nouveautés » et « À propos » s'empilent en glissant, comme un outil.
     androidx.compose.animation.AnimatedContent(
@@ -147,8 +150,8 @@ fun SettingsTab(
                     onOpenChangelog = { page = SettingsPage.CHANGELOG },
                     onOpenAbout = { page = SettingsPage.ABOUT }
                 )
-                SettingsPage.CHANGELOG -> ChangelogPage(availableUpdate, onBack = { page = SettingsPage.MAIN }, modifier = modifier)
-                SettingsPage.ABOUT -> AboutPage(onBack = { page = SettingsPage.MAIN }, modifier = modifier)
+                SettingsPage.CHANGELOG -> ChangelogPage(availableUpdate, onBack = { page = SettingsPage.MAIN }, modifier = subPageModifier)
+                SettingsPage.ABOUT -> AboutPage(onBack = { page = SettingsPage.MAIN }, modifier = subPageModifier)
             }
         }
     }

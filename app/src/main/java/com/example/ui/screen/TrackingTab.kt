@@ -37,7 +37,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AddLocationAlt
 import androidx.compose.material.icons.rounded.Close
@@ -355,9 +354,12 @@ fun TrackingTab(
                     .padding(end = 20.dp, bottom = 108.dp)
             ) {
                 // Outils de la carte, repliés par défaut : la flèche déploie la liste, qui ne
-                // contient pour l'instant que la recherche d'un lieu.
-                AnimatedVisibility(visible = toolsExpanded) {
-                    RoundButton(
+                // contient pour l'instant que la recherche d'un lieu. Le bouton grossit en
+                // apparaissant, comme ceux du choix au démarrage : `AnimatedVisibility`
+                // (fondu et dépliement) tranchait son ombre pendant toute l'animation (voir
+                // « L'ombre tranchée » dans CLAUDE.md).
+                if (toolsExpanded) {
+                    PoppingRoundButton(
                         icon = Icons.Rounded.Search,
                         description = stringResource(R.string.action_search_place),
                         size = 48.dp,

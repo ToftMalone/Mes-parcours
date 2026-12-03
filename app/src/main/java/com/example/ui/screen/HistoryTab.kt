@@ -75,6 +75,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -204,6 +205,25 @@ fun HistoryTab(
     val shown = byCategory.getValue(selectedCategory)
     // La sélection ne vaut que pour la catégorie affichée : changer d'onglet la vide.
     LaunchedEffect(selectedCategory) { selectedIds = emptySet() }
+
+    // L'entrée échelonnée des cartes (StaggeredHistoryCard) ne vaut que pour celles qui
+    // sont à l'écran quand la liste — ou une catégorie — s'affiche. Chaque carte la jouait
+    // à sa première composition, donc aussi en arrivant par le défilement, avec un
+    // décalage qui croît avec son rang : après un défilement rapide, la liste restait vide
+    // près d'une demi-seconde avant que les cartes ne remontent. Les cartes visibles sont
+    // toutes composées à la première image, de haut en bas ; deux images plus tard, la
+    // fenêtre se ferme. Le rang de chacune est son ordre d'arrivée, et non sa place dans la
+    // liste : au retour d'une fiche, la liste reprend là où elle était, et sa première
+    // carte visible n'a pas à attendre le rang qu'elle occupe tout en bas.
+    val entrance = remember(selectedCategory) { EntranceOrder() }
+    var entranceOpen by remember(selectedCategory) { mutableStateOf(true) }
+    LaunchedEffect(selectedCategory, shown.isNotEmpty()) {
+        if (shown.isNotEmpty()) {
+            withFrameNanos { }
+            withFrameNanos { }
+            entranceOpen = false
+        }
+    }
     val selectedTracks = shown.filter { it.id in selectedIds }
     val mergeable = selectedTracks.filter { !viewModel.isBeingRecorded(it) }
 
@@ -364,8 +384,8 @@ fun HistoryTab(
                             .fillMaxSize()
                             .testTag("history_list")
                     ) {
-                        itemsIndexed(shown, key = { _, it -> it.id }) { index, track ->
-                            StaggeredHistoryCard(index) {
+                        itemsIndexed(shown, key = { _, it -> it.id }) { _, track ->
+                            StaggeredHistoryCard(if (entranceOpen) entrance else null) {
                                 val toggle = {
                                     selectedIds = if (track.id in selectedIds) selectedIds - track.id else selectedIds + track.id
                                 }
@@ -576,9 +596,16 @@ fun HistoryTab(
     }
 }
 
+/** Ordre d'arrivée des cartes composées pendant l'entrée échelonnée de la liste. */
+private class EntranceOrder {
+    var next = 0
+}
+
 /**
  * Fait apparaître une carte de l'historique en glissant, avec un léger décalage selon
- * [index], et anime aussi son emplacement dans la liste ([LazyItemScope.animateItem]) —
+ * son ordre d'arrivée dans [entrance] — seulement si [entrance] est donné à sa première
+ * composition, c'est-à-dire à l'affichage de la liste et non au défilement —, et anime
+ * aussi son emplacement dans la liste ([LazyItemScope.animateItem]) —
  * utile lors d'une suppression ou d'un changement de catégorie, où les cartes
  * restantes glissent à leur nouvelle place plutôt que de sauter.
  *
@@ -611,12 +638,16 @@ fun HistoryTab(
  * élément qui porte une ombre sans lui retirer d'abord son élévation.
  */
 @Composable
-private fun LazyItemScope.StaggeredHistoryCard(index: Int, content: @Composable () -> Unit) {
+private fun LazyItemScope.StaggeredHistoryCard(entrance: EntranceOrder?, content: @Composable () -> Unit) {
+    // Décidé une fois pour toutes, à la première composition de la carte : une carte qui
+    // arrive en défilant (sans [entrance]) est là tout de suite, en place.
+    val rank = remember { entrance?.let { it.next++ } }
     // 1 = carte encore décalée vers le bas, 0 = en place.
-    val slide = remember { Animatable(1f) }
-    var visible by remember { mutableStateOf(false) }
+    val slide = remember { Animatable(if (rank != null) 1f else 0f) }
+    var visible by remember { mutableStateOf(rank == null) }
     LaunchedEffect(Unit) {
-        delay(minOf(index, 12) * 30L)
+        if (rank == null) return@LaunchedEffect
+        delay(minOf(rank, 12) * 30L)
         visible = true
         slide.animateTo(0f, tween(260))
     }

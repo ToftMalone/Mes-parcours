@@ -76,8 +76,8 @@ class ScreensScreenshotTest {
 
     /**
      * L'écran tel que MainScreen le montre : le dock flottant par-dessus, toujours
-     * affiché. [aboveDock] : écran sans marge propre (fiche, outil ouvert, page de
-     * réglages), qui s'arrête au-dessus du dock.
+     * affiché. [aboveDock] : la fiche d'un parcours, qui s'arrête au-dessus du dock
+     * comme dans MainScreen (outils et pages de réglages le font d'eux-mêmes).
      */
     @androidx.compose.runtime.Composable
     private fun Docked(
@@ -391,9 +391,9 @@ class ScreensScreenshotTest {
     private fun tools(dark: Boolean) {
         compose.setContent {
             MyApplicationTheme(darkTheme = dark) {
-                var open by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-                Docked("outils", aboveDock = open) { m ->
-                    ToolsTab(viewModel = viewModel, contentPadding = tabPadding, modifier = m, onInToolChanged = { open = it })
+                // Un outil ouvert s'arrête de lui-même au-dessus du dock.
+                Docked("outils") { m ->
+                    ToolsTab(viewModel = viewModel, contentPadding = tabPadding, modifier = m)
                 }
             }
         }
@@ -462,9 +462,9 @@ class ScreensScreenshotTest {
     private fun settings(dark: Boolean, update: AvailableUpdate? = null) {
         compose.setContent {
             MyApplicationTheme(darkTheme = dark) {
-                var sub by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-                Docked("parametres", aboveDock = sub) { m ->
-                    SettingsTab(contentPadding = tabPadding, availableUpdate = update, modifier = m, onSubPageChanged = { sub = it })
+                // Une page de détail s'arrête d'elle-même au-dessus du dock.
+                Docked("parametres") { m ->
+                    SettingsTab(contentPadding = tabPadding, availableUpdate = update, modifier = m)
                 }
             }
         }

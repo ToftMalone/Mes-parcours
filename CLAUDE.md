@@ -464,7 +464,8 @@ seul le texte tapé part vers le service du téléphone, jamais la position. Pas
 principale, ni sur celle de la fiche détail, qui ne se manipule pas. La carte principale
 a la même recherche **derrière un bouton déployable** (demandé par l'auteur) : une petite
 flèche (40 dp) au-dessus de Recentrer déploie une liste (pour l'instant la seule loupe,
-48 dp) qui ouvre `PlaceSearchDialog` ; le lieu trouvé coupe le suivi et la carte s'y rend
+48 dp, qui grossit en apparaissant : `PoppingRoundButton`, jamais `AnimatedVisibility`,
+qui tranchait son ombre) qui ouvre `PlaceSearchDialog` ; le lieu trouvé coupe le suivi et la carte s'y rend
 (`GoToRequest`, effet de `MapViewContainer` qui republie la zone visible). `searchPlace`
 (`MapSearchBar.kt`) porte le `Geocoder` pour les deux.
 
@@ -955,8 +956,11 @@ tiennent toujours :
   (le cahier des charges le cachait dans les outils et les réglages) : posé hors de la
   transition de `MainScreen`, il reste sur la fiche d'un parcours (un onglet touché la
   referme), dans un outil ouvert et dans les pages de réglages, qui s'arrêtent
-  au-dessus de lui (`Modifier.aboveDock`). Les onglets réservent `DockReservedHeight`
-  (128 dp, barre système en plus) sous leur contenu qui défile.
+  au-dessus de lui (`Modifier.aboveDock`). **Chaque page porte cette marge elle-même**
+  (`ToolsTab`, `SettingsTab`, la fiche dans `MainScreen`) : posée de l'extérieur selon
+  l'état « outil ouvert », elle changeait un tour trop tard, en pleine animation (voir
+  « Relecture « bugs, interface et animations » d'après la 2.5 »). Les onglets réservent
+  `DockReservedHeight` (128 dp, barre système en plus) sous leur contenu qui défile.
 - Chaque écran a été refait dans son fichier : `HistoryTab`, `DetailView`,
   `ToolsTab`, `SettingsTab` (avec les pages « Nouveautés » et « À propos »),
   `UpdatePrompt` (étapes en feuilles du bas), `WelcomeScreen` (trois pages),
@@ -1063,8 +1067,8 @@ réseau) et ombres peu fidèles.
 ## État actuel
 
 - `assembleDebug` et `testDebugUnitTest` passent.
-- 266 tests unitaires en 29 suites : `ScreensScreenshotTest` (43, captures seules —
-  voir « Refonte de l'interface »), `Iso8601Test` (16), `UpdateManifestTest` (16),
+- 270 tests unitaires en 30 suites : `ScreensScreenshotTest` (43, captures seules —
+  voir « Refonte de l'interface »), `InterfaceRegressionTest` (4), `Iso8601Test` (16), `UpdateManifestTest` (16),
   `CleanTrackTest` (15), `SplitTrackTest` (14), `CutPortionTest` (19), `ExtendTrackTest` (5), `TrashTest` (11), `DebugLogTest` (5), `TouchLogTest` (2), `BearingTest` (10),
   `SolarTimesTest` (9), `KmlColorTest` (8), `AltitudeSmootherTest` (7), `KmlExportTest` (16), `KmlRoundTripTest` (7),
   `RecordingGuardsTest` (7), `KmlStyleTableTest` (8), `TrackSegmentsTest` (7),
@@ -1592,6 +1596,72 @@ corrigés, trois relevés.
   illisible ou démesurée vaut zéro, une vitesse GPX non finie aussi. Le découpeur KML
   filtre lui-même, donc le comptage de la première lecture et l'écriture de la seconde
   écartent les mêmes points. `KmlRoundTripTest` verrouille (KML et GPX).
+
+### Relecture « bugs, interface et animations » d'après la 2.5
+
+À la demande de l'auteur (« refaire un tour pour détecter des bugs, ou des problèmes
+d'interface et d'animation »). Chaque défaut a d'abord été **reproduit** (test jetable,
+images extraites image par image avec l'horloge des tests arrêtée), puis corrigé, puis
+vérifié de la même façon. Huit corrections ; `InterfaceRegressionTest` verrouille les
+trois qui se testent (ses tests échouent sur l'ancien code).
+
+1. **La fiche d'un parcours montrait d'abord le parcours regardé avant**, et sa carte
+   restait centrée dessus. `selectedTrack` et `selectedTrackPoints` sont partagés par
+   toutes les fiches. Une fiche quittée par le dock ne vidait pas la sélection : la
+   suivante (ouverte depuis l'historique, un outil ou l'arrêt d'un enregistrement)
+   lisait à sa première image le nom, les chiffres et les points de l'autre parcours —
+   et sa carte, qui ne se centre qu'une fois, s'y centrait pour de bon. `DetailView` ne prend plus
+   que ce qui concerne son `trackId` (`rememberShownFor`) et le garde en se refermant :
+   elle glissait jusque-là en retombant sur le squelette de chargement, la sélection
+   étant vidée au début de l'animation. Le dock vide aussi la sélection, comme le bouton
+   retour.
+2. **Revenir d'une fiche remettait l'historique à zéro** : catégorie « Enregistrés »,
+   liste en haut. La fiche recouvre les onglets en les retirant de la composition, et
+   `rememberSaveable` ne garde rien de ce qui en sort. `MainScreen` enveloppe les onglets
+   dans un `SaveableStateHolder` (`tabStates`) : chaque onglet retrouve son état, au
+   retour d'une fiche comme d'un autre onglet (catégorie et défilement de l'historique,
+   défilement des réglages). Les outils, eux, se referment toujours.
+3. **Les cartes de l'historique restaient invisibles après un défilement** : l'entrée
+   échelonnée (`StaggeredHistoryCard`) se jouait à la première composition de chaque
+   carte, donc aussi en défilant, avec un retard qui croît avec le rang — jusqu'à
+   360 ms de liste vide, puis les cartes remontaient. Elle ne vaut plus que pour les
+   cartes composées dans les deux premières images d'une liste ou d'une catégorie
+   (`EntranceOrder`), rangées dans leur ordre d'arrivée.
+4. **Un outil qui se refermait plongeait derrière le dock** : sa marge au-dessus du dock
+   (`aboveDock`) était posée par `MainScreen` selon `toolOpen`, que l'outil ne signale
+   qu'après coup ; elle disparaissait donc au début de l'animation de sortie, et le
+   bouton d'action descendait de 92 dp pendant que l'outil glissait. Même défaut pour
+   les pages « Nouveautés » et « À propos ». Chaque page porte désormais sa marge.
+5. **Les messages masquaient les boutons** : dans l'historique, 168 dp (d'avant le dock)
+   posaient le message sur le bouton d'import, dont seul le bas dépassait ; sur une fiche
+   ou dans un outil, il cachait les boutons d'action. Placés au-dessus d'eux
+   (`AppMessageHost`, `bottomPadding` de `MainScreen`).
+6. **La loupe de la carte principale tranchait son ombre** en apparaissant
+   (`AnimatedVisibility`, fondu et dépliement) : `PoppingRoundButton`, comme les autres
+   boutons ronds qui apparaissent.
+7. **Découper > Sur la carte annonçait des morceaux** : champ « Nom de base » et aperçu
+   « nom (1) », « nom (2) »… alors que retirer une portion ne laisse qu'un parcours, qui
+   porte ce nom tel quel. Libellé « Nom du résultat », sans aperçu, dans ce mode.
+8. **Le profil d'altitude annonçait sa propre distance** au bout de son axe, mesurée sur
+   les seuls points affichés et sans le filtrage des statistiques : la même fiche portait
+   deux distances. L'axe finit sur celle du parcours (celle du profil pour un
+   enregistrement en cours, dont la distance n'est écrite qu'à la fin).
+
+**Relevés, laissés en l'état** (à trancher par l'auteur) :
+
+- À la fin d'un import, l'application ouvre la fiche du parcours importé même si
+  l'utilisateur a quitté l'historique entre-temps (un gros fichier prend plus d'une
+  minute) : utile pour voir le résultat, surprenant en plein enregistrement.
+- La fiche du parcours en cours d'enregistrement ne se redessine pas au fil des points :
+  ses points ne sont relus qu'au changement de zone de la carte, et cette carte-là ne
+  bouge pas.
+- L'œil d'un parcours, le renommage et l'apparence réécrivent toute la ligne du parcours
+  depuis la copie de l'écran : deux appuis très rapprochés sur l'œil l'affichent au lieu
+  de le remettre comme avant.
+- Dans les outils, avec d'autres traces en fond, `BackgroundTrack` (une data class qui
+  porte une fonction) n'est jamais égal à lui-même d'une recomposition à l'autre : la
+  carte de l'outil se redessine entièrement à chaque frappe dans le champ du nom. Sans
+  effet visible mesuré.
 
 ### Audit batterie de la 1.2
 

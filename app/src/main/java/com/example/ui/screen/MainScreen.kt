@@ -27,6 +27,7 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
@@ -382,8 +383,16 @@ fun MainScreen(
     // parcours relançait donc une requête réseau et rouvrait le bandeau que
     // l'utilisateur venait d'écarter.
     val detailId = viewingDetailedTrackId
+    // Seulement pour placer les messages au-dessus du bouton d'action d'un outil ouvert.
+    // Jamais pour la mise en page de l'outil : appliquée d'ici, la marge du dock changeait
+    // un tour après l'outil, donc en pleine animation (voir ToolsTab).
     var toolOpen by remember { mutableStateOf(false) }
-    var settingsSubPageOpen by remember { mutableStateOf(false) }
+
+    // Chaque onglet retrouve son état quand on y revient : la catégorie et le défilement
+    // de l'historique surtout. Sans cela, ouvrir un parcours importé puis revenir ramenait
+    // sur « Enregistrés », en haut de la liste : la fiche recouvre les onglets en les
+    // retirant de la composition, et `rememberSaveable` ne garde rien de ce qui en sort.
+    val tabStates = rememberSaveableStateHolder()
 
     // Fond opaque **obligatoire** sous la transition : sans lui, on voit à travers.
     //
@@ -444,7 +453,7 @@ fun MainScreen(
                     // Le dock reste affiché par-dessus la fiche : elle s'arrête au-dessus de lui.
                     modifier = modifier.aboveDock()
                 )
-            } else {
+            } else tabStates.SaveableStateProvider("onglets") {
                 Scaffold(
                 modifier = modifier.fillMaxSize().testTag("main_screen")
             ) { scaffoldPadding ->
@@ -474,6 +483,7 @@ fun MainScreen(
                         label = "tab_transition",
                         modifier = Modifier.fillMaxSize()
                     ) { tab ->
+                    tabStates.SaveableStateProvider(tab) {
                     when (tab) {
                         "enregistrer" -> {
                             TrackingTab(
@@ -524,8 +534,8 @@ fun MainScreen(
                                 onNavigateToDetails = { id ->
                                     viewingDetailedTrackId = id
                                 },
-                                // Un outil ouvert n'a pas de marge propre : il s'arrête au-dessus du dock.
-                                modifier = Modifier.fillMaxSize().then(if (toolOpen) Modifier.aboveDock() else Modifier),
+                                // Un outil ouvert s'arrête lui-même au-dessus du dock.
+                                modifier = Modifier.fillMaxSize(),
                                 contentPadding = innerPadding,
                                 onInToolChanged = { toolOpen = it },
                                 onOpenHistory = { currentTab = "historique" }
@@ -533,13 +543,13 @@ fun MainScreen(
                         }
                         "parametres" -> {
                             SettingsTab(
-                                modifier = Modifier.fillMaxSize().then(if (settingsSubPageOpen) Modifier.aboveDock() else Modifier),
+                                modifier = Modifier.fillMaxSize(),
                                 contentPadding = innerPadding,
                                 availableUpdate = availableUpdate,
-                                onShowUpdate = { updateReopenTrigger++ },
-                                onSubPageChanged = { settingsSubPageOpen = it }
+                                onShowUpdate = { updateReopenTrigger++ }
                             )
                         }
+                    }
                     }
                     }
                 }
@@ -561,6 +571,9 @@ fun MainScreen(
             FloatingDock(
                 currentTab = currentTab,
                 onTabSelected = {
+                    // Refermer la fiche comme son bouton retour : la sélection vidée, ses
+                    // points cessent d'être relus à chaque déplacement de la carte.
+                    if (viewingDetailedTrackId != null) viewModel.selectTrack(null)
                     viewingDetailedTrackId = null
                     currentTab = it
                 },
@@ -599,14 +612,20 @@ fun MainScreen(
             )
         }
 
-        // Au-dessus de la barre de navigation sur les onglets ; au-dessus du bouton
-        // d'import dans l'historique, qu'il ne doit pas masquer ; près du bas dans la
-        // vue de détail, qui n'a pas de barre.
+        // Juste au-dessus du dock, ou de ce qui est posé dessus et qu'un message ne doit pas
+        // masquer. Les 168 dp de l'historique dataient d'avant le dock : le message
+        // recouvrait le bouton d'import, dont seul le bas dépassait ; sur une fiche ou un
+        // outil, il cachait les boutons d'action.
         AppMessageHost(
             messenger = messenger,
             bottomPadding = when {
-                currentTab == "historique" -> 168.dp
-                // Juste au-dessus du dock (64 dp posés 28 dp au-dessus de la barre système).
+                // Boutons d'action d'une fiche ou d'un outil : 60 dp, posés 16 dp au-dessus
+                // de l'emplacement du dock (92 dp, voir aboveDock).
+                detailId != null || (currentTab == "outils" && toolOpen) -> 176.dp
+                // Bouton d'import ou barre de la sélection : 60 à 70 dp, 16 dp au-dessus de
+                // la place réservée au dock.
+                currentTab == "historique" -> DockReservedHeight + 92.dp
+                // Le dock : 64 dp posés 28 dp au-dessus de la barre système.
                 else -> 100.dp
             },
             modifier = Modifier.align(Alignment.BottomCenter)

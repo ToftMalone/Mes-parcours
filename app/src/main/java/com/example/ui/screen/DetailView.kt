@@ -121,8 +121,17 @@ fun DetailView(
         viewModel.selectTrack(trackId)
     }
 
-    val track by viewModel.selectedTrack.collectAsState()
-    val points by viewModel.selectedTrackPoints.collectAsState()
+    // Les deux flux sont partagés par toutes les fiches. À l'ouverture, ils portent encore
+    // le parcours regardé avant, le temps que la base réponde pour celui-ci — toujours
+    // quand la fiche précédente a été quittée par le dock, qui ne vide pas la sélection.
+    // La fiche affichait alors le nom et les chiffres de l'autre parcours, et sa carte se
+    // centrait sur lui pour de bon (elle ne se centre qu'une fois). Elle ne prend donc que
+    // ce qui la concerne, et le garde : refermée, elle glisse avec son contenu au lieu de
+    // retomber sur le squelette de chargement au moment où la sélection se vide.
+    val track by rememberShownFor(trackId, viewModel.selectedTrack, null) { it?.id == trackId }
+    val points by rememberShownFor(trackId, viewModel.selectedTrackPoints, emptyList()) {
+        it.firstOrNull()?.trackId == trackId
+    }
 
     // Les points arrivent après le parcours lui-même. Sans ce délai, un parcours dont
     // les points sont encore en lecture passerait une fraction de seconde pour « vide »,
@@ -557,7 +566,14 @@ private fun TrackStatsContent(
     val profile = remember(points) { altitudeProfile(points) }
     if (profile != null) {
         Spacer(modifier = Modifier.height(8.dp))
-        AltitudeProfileCard(profile, FormatUtils.formatDistanceShort(profile.totalMeters))
+        // Le bout de l'axe porte la distance du parcours, celle de la carte du haut. Celle
+        // que mesure le profil n'en est qu'une approximation : il ne voit que les points
+        // affichés (silhouette d'un gros fichier), et ne filtre pas le bruit du GPS comme
+        // le fait le calcul des statistiques — la même fiche annonçait deux distances.
+        // Le profil d'un enregistrement en cours, dont la distance n'est écrite qu'à la
+        // fin, garde la sienne.
+        val total = if (track.totalDistance > 0.0) track.totalDistance else profile.totalMeters
+        AltitudeProfileCard(profile, FormatUtils.formatDistanceShort(total))
     }
 }
 
@@ -962,4 +978,23 @@ private fun AltitudeProfileCard(profile: AltitudeProfile, totalLabel: String) {
             Text(totalLabel, fontSize = 11.sp, color = colors.onSurfaceVariant)
         }
     }
+}
+
+/**
+ * La dernière valeur de [flow] qui concerne la fiche [key] ([matches]), [empty] tant
+ * qu'aucune ne l'a fait. Lue tout de suite si le flux l'a déjà : pas d'image de
+ * chargement pour rien quand la base a répondu avant l'ouverture.
+ */
+@Composable
+private fun <T> rememberShownFor(
+    key: Long,
+    flow: kotlinx.coroutines.flow.StateFlow<T>,
+    empty: T,
+    matches: (T) -> Boolean
+): androidx.compose.runtime.State<T> {
+    val shown = remember(key) { mutableStateOf(flow.value.takeIf(matches) ?: empty) }
+    LaunchedEffect(key, flow) {
+        flow.collect { if (matches(it)) shown.value = it }
+    }
+    return shown
 }
