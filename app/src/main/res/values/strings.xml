@@ -396,6 +396,9 @@
     <string name="rel_1_0_a">Première version stable</string>
     <string name="rel_2_1_0_a">L\'application suit la langue du téléphone, en 11 langues</string>
     <string name="rel_2_1_0_b">Les notes de version s\'affichent dans votre langue</string>
+    <string name="rel_2_5_a">Sécurité : import des fichiers KML et GPX renforcé (fichiers piégés, coordonnées impossibles écartées)</string>
+    <string name="rel_2_5_b">Import : un seul import à la fois, pour ne plus en lancer deux par erreur</string>
+    <string name="rel_2_5_c">Journal de débogage : fausses alertes de blocage corrigées</string>
     <string name="rel_2_4_a">Barres de progression : import d\'un fichier, outils (découper, nettoyer, prolonger, fusionner) et export</string>
     <string name="rel_2_4_b">Export KML : un tracé simple reste un tracé simple dans Google Earth, et ne devient plus une « multi-géométrie »</string>
     <string name="rel_2_4_c">Import KML : les images superposées de Google Earth ne deviennent plus des tracés « Mes traces » en trop (réimporter le fichier pour en profiter)</string>
