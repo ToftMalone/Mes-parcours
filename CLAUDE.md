@@ -1571,7 +1571,8 @@ corrigés, trois relevés.
   tronçon d'un seul point, qui ressort à l'export en `<LineString>` d'une coordonnée —
   ni épingle ni tracé ; un `<Polygon>` devient une ligne. Les garder tels quels
   demanderait de retenir le type de géométrie par tracé (migration) ; les ignorer les
-  ferait disparaître du fichier réexporté, comme les images superposées.
+  ferait disparaître du fichier réexporté, comme les images superposées. **Laissé tel quel, choix de l'auteur** (« ne rien changer ») :
+  ne pas le reproposer sans signalement de son père.
 - **`main` n'a aucune règle de protection visible** (aucun « ruleset »), et tout ce qui
   peut y pousser peut déclencher `release.yml`, donc publier une mise à jour signée —
   une session d'assistant comprise. C'est le chemin déjà décrit (« le compte GitHub ») ;
