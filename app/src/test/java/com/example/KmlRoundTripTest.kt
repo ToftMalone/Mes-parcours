@@ -186,6 +186,38 @@ class KmlRoundTripTest {
     }
 
     @Test
+    fun `les coordonnees impossibles sont ecartees, le reste est importe`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val kml = File(context.cacheDir, "absurde.kml")
+        kml.writeText(
+            "<?xml version=\"1.0\"?><kml xmlns=\"http://www.opengis.net/kml/2.2\"><Document><Placemark><LineString><coordinates>" +
+                "6,45,0 NaN,45,0 Infinity,45,0 500,45,0 6,1000,0 6.001,45.001,1e400 6.002,45.002,NaN" +
+                "</coordinates></LineString></Placemark></Document></kml>"
+        )
+        val points = mutableListOf<TrackPoint>()
+        val summary = Importer.importFromUri(context, Uri.fromFile(kml), 7L) { points += it }!!
+        assertEquals(listOf(45.0, 45.001, 45.002), points.map { it.latitude })
+        assertEquals("altitudes impossibles ramenées à zéro", listOf(0.0, 0.0, 0.0), points.map { it.altitude })
+        assertTrue("distance finie : ${summary.totalDistance}", summary.totalDistance > 0 && summary.totalDistance < 1_000)
+        // Dates calées sur les seuls points gardés : la trace finit maintenant, pas dans le futur.
+        assertTrue(points.last().timestamp <= System.currentTimeMillis())
+
+        val gpx = File(context.cacheDir, "absurde.gpx")
+        gpx.writeText(
+            "<?xml version=\"1.0\"?><gpx><trk><trkseg>" +
+                "<trkpt lat=\"45\" lon=\"6\"><ele>Infinity</ele><speed>NaN</speed></trkpt>" +
+                "<trkpt lat=\"NaN\" lon=\"6\"/><trkpt lat=\"45\" lon=\"-999\"/>" +
+                "<trkpt lat=\"45.001\" lon=\"6.001\"><ele>120</ele></trkpt>" +
+                "</trkseg></trk></gpx>"
+        )
+        val gpxPoints = mutableListOf<TrackPoint>()
+        Importer.importFromUri(context, Uri.fromFile(gpx), 7L) { gpxPoints += it }
+        assertEquals(listOf(45.0, 45.001), gpxPoints.map { it.latitude })
+        assertEquals(listOf(0.0, 120.0), gpxPoints.map { it.altitude })
+        assertTrue(gpxPoints.all { it.speed == 0f })
+    }
+
+    @Test
     fun `un KML aux dossiers imbriques a l'exces est refuse`() {
         // Chaque dossier ouvert allonge le chemin recopié dans chaque tracé : un
         // fichier piégé faisait écrire des mégaoctets par tracé, jusqu'à remplir le

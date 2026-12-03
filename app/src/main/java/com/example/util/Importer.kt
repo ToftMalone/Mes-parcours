@@ -298,9 +298,9 @@ object Importer {
                             activityType = text
                         }
                     } else if (tagName.equals("ele", ignoreCase = true)) {
-                        currentEle = text.toDoubleOrNull() ?: 0.0
+                        currentEle = saneAltitude(text.toDoubleOrNull())
                     } else if (tagName.equals("speed", ignoreCase = true)) {
-                        currentSpeed = text.toFloatOrNull() ?: 0f
+                        currentSpeed = text.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0f } ?: 0f
                     } else if (tagName.equals("time", ignoreCase = true)) {
                         parseIso8601(text)?.let { currentTimestamp = it }
                     } else if (tagName.equals("trkpt", ignoreCase = true) ||
@@ -308,7 +308,7 @@ object Importer {
                     ) {
                         val lat = currentLat
                         val lon = currentLon
-                        if (lat != null && lon != null) {
+                        if (lat != null && lon != null && isValidCoordinate(lat, lon)) {
                             sink.add(
                                 latitude = lat,
                                 longitude = lon,
@@ -1165,9 +1165,9 @@ internal class CoordinateTokenizer(
             } else {
                 token.substring(comma1 + 1).toDoubleOrNull()
             }
-            val ele = if (comma2 != -1) token.substring(comma2 + 1).toDoubleOrNull() ?: 0.0 else 0.0
+            val ele = if (comma2 != -1) saneAltitude(token.substring(comma2 + 1).toDoubleOrNull()) else 0.0
 
-            if (lon != null && lat != null) {
+            if (lon != null && lat != null && isValidCoordinate(lat, lon)) {
                 onPoint(lon, lat, ele)
             }
         }
@@ -1175,6 +1175,22 @@ internal class CoordinateTokenizer(
         token.setLength(0)
     }
 }
+
+/**
+ * Une position que la Terre peut porter. `toDoubleOrNull` lit aussi « NaN » et
+ * « Infinity », et n'importe quel nombre : une latitude `NaN` faisait échouer tout
+ * l'import (SQLite l'écrit `NULL` dans une colonne qui le refuse), une latitude de 1000
+ * ou une longitude infinie passaient et donnaient une distance absurde, voire une carte
+ * qui déraille. Le point est écarté, comme un jeton illisible ; le reste du fichier est
+ * importé. Dans le découpeur KML, la première lecture (comptage) et la seconde
+ * (écriture) écartent donc les mêmes points.
+ */
+internal fun isValidCoordinate(latitude: Double, longitude: Double): Boolean =
+    latitude >= -90.0 && latitude <= 90.0 && longitude >= -180.0 && longitude <= 180.0
+
+/** Une altitude illisible, infinie ou hors de toute mesure (au-delà de ±100 km) vaut zéro, comme une altitude absente. */
+internal fun saneAltitude(altitude: Double?): Double =
+    altitude?.takeIf { it > -100_000.0 && it < 100_000.0 } ?: 0.0
 
 private fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
     val r = 6371000.0

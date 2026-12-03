@@ -69,8 +69,10 @@ script d'initialisation hors dépôt (`-I miroir.gradle`) qui remplace l'adresse
 ses fichiers Android). Les empreintes vérifiées restent les mêmes. **Les dépendances sont vérifiées** (`gradle/verification-metadata.xml`) :
 ajouter ou monter une dépendance impose de régénérer ce fichier, mode d'emploi en tête. Les publications restent faites par `release.yml`.
 
-Les APK versés sur `main` sous `app/build/outputs/apk/` ne sont donc plus mis à jour
-automatiquement : ils datent du dernier passage de l'ancien workflow (2.0.1).
+Plus aucun APK n'est versé au dépôt : les deux qui restaient sous
+`app/build/outputs/apk/` (2.0.1, dernier passage de l'ancien workflow) ont été retirés
+après l'audit de la 2.4, et `app/.gitignore` écarte tout `app/build`. Ils restent dans
+l'historique git.
 
 **Le build type `debug` porte son propre `applicationId`** (suffixe `.debug`, donc
 `com.toche.mesparcours.debug`) **et son propre `versionName`** (suffixe `-debug`,
@@ -1061,10 +1063,10 @@ réseau) et ombres peu fidèles.
 ## État actuel
 
 - `assembleDebug` et `testDebugUnitTest` passent.
-- 265 tests unitaires en 29 suites : `ScreensScreenshotTest` (43, captures seules —
+- 266 tests unitaires en 29 suites : `ScreensScreenshotTest` (43, captures seules —
   voir « Refonte de l'interface »), `Iso8601Test` (16), `UpdateManifestTest` (16),
   `CleanTrackTest` (15), `SplitTrackTest` (14), `CutPortionTest` (19), `ExtendTrackTest` (5), `TrashTest` (11), `DebugLogTest` (5), `TouchLogTest` (2), `BearingTest` (10),
-  `SolarTimesTest` (9), `KmlColorTest` (8), `AltitudeSmootherTest` (7), `KmlExportTest` (16), `KmlRoundTripTest` (6),
+  `SolarTimesTest` (9), `KmlColorTest` (8), `AltitudeSmootherTest` (7), `KmlExportTest` (16), `KmlRoundTripTest` (7),
   `RecordingGuardsTest` (7), `KmlStyleTableTest` (8), `TrackSegmentsTest` (7),
   `CoordinateTokenizerTest` (6), `DarkTilesColorFilterTest` (6),
   `DesignSystemScreenshotTest` (6, captures seules), `ElevationAccumulatorTest` (6),
@@ -1350,7 +1352,9 @@ lien profond ; tout le trafic en HTTPS.
    les deux côtés de la borne. Le plancher restant est celui d'Expat, qui garde en
    mémoire une balise ouvrante entière avec ses attributs — comme kXML2 pour le GPX.
 
-**Non retenu par l'auteur pour l'instant :** l'import accepte `NaN`, `Infinity` et des coordonnées hors
+**Non retenu par l'auteur à l'époque, corrigé après l'audit de la 2.4**
+(`isValidCoordinate`, `saneAltitude` : le point impossible est écarté, le reste du
+fichier importé) **:** l'import acceptait `NaN`, `Infinity` et des coordonnées hors
 plage — `toDoubleOrNull` de Kotlin reconnaît ces deux mots, vérifié. Une latitude
 `NaN` fait échouer l'import (SQLite l'écrit `NULL` dans une colonne `NOT NULL`) ;
 `Infinity` ou une latitude de 1000 passent, et donnent des statistiques absurdes, voire
@@ -1358,9 +1362,9 @@ une carte qui déraille. Un fichier piégé ne nuit donc qu'à son propre import
 
 **Relevés pour mémoire :**
 
-- L'APK de debug versé sur `main` est public et débogable : avec le débogage USB
-  activé, `run-as` lit sa base. À réserver aux essais ; la release pour l'usage
-  quotidien.
+- Un APK de debug est débogable : avec le débogage USB activé, `run-as` lit sa base.
+  À réserver aux essais ; la release pour l'usage quotidien. (Celui qui était versé
+  sur `main` a été retiré après l'audit de la 2.4.)
 - ~~`gradle-wrapper.properties` ne porte pas de `distributionSha256Sum`~~ : corrigé
   après la 2.3.17 (voir « Relecture « failles et bugs » d'après la 2.3.17 »).
 
@@ -1571,13 +1575,22 @@ corrigés, trois relevés.
 - **`main` n'a aucune règle de protection visible** (aucun « ruleset »), et tout ce qui
   peut y pousser peut déclencher `release.yml`, donc publier une mise à jour signée —
   une session d'assistant comprise. C'est le chemin déjà décrit (« le compte GitHub ») ;
-  l'environnement protégé avec approbation reste la parade.
-- Les APK versés sous `app/build/outputs/apk/` (2.0.1, dont une **release signée**) sont
-  de vieilles versions téléchargeables, sans les correctifs de sécurité depuis. Android
-  refuse de les installer par-dessus une version plus récente ; à retirer du dépôt.
-- Toujours ouverts, déjà arbitrés : coordonnées `NaN`, `Infinity` ou hors plage
-  acceptées à l'import ; osmdroid, archivé par ses auteurs fin 2024, ne reçoit plus de
-  correctifs.
+  l'environnement protégé avec approbation reste la parade. **Laissé tel quel, choix de
+  l'auteur** (« actuellement je m'en fous, ça reste comme ça ») : ne pas le reproposer
+  sans raison nouvelle.
+- osmdroid, archivé par ses auteurs fin 2024, ne reçoit plus de correctifs. Le
+  remplaçant naturel serait MapLibre Native ; chantier lourd (`MapViewContainer`,
+  `PortionPickerMap`, filtre sombre, cache de tuiles), non décidé.
+
+**Corrigés dans un second temps, à la demande de l'auteur :**
+
+- Les deux APK de la 2.0.1 versés sous `app/build/outputs/apk/` (dont une **release
+  signée**, sans les correctifs de sécurité faits depuis) sont retirés du dépôt.
+- **Coordonnées impossibles à l'import** (`NaN`, `Infinity`, latitude hors de ±90,
+  longitude hors de ±180) : le point est écarté, le reste importé ; une altitude
+  illisible ou démesurée vaut zéro, une vitesse GPX non finie aussi. Le découpeur KML
+  filtre lui-même, donc le comptage de la première lecture et l'écriture de la seconde
+  écartent les mêmes points. `KmlRoundTripTest` verrouille (KML et GPX).
 
 ### Audit batterie de la 1.2
 
