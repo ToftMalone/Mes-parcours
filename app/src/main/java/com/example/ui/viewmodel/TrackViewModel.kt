@@ -296,9 +296,10 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
     )
 
     fun toggleTrackSelectionForMap(track: Track) {
-        DebugLog.i("Action", "Carte : « ${track.name} » (#${track.id}) ${if (track.isSelectedForMap) "masqué" else "affiché"}")
+        DebugLog.i("Action", "Carte : « ${track.name} » (#${track.id}) basculé (écran : ${if (track.isSelectedForMap) "affiché" else "masqué"})")
         viewModelScope.launch {
-            repository.updateTrack(track.copy(isSelectedForMap = !track.isSelectedForMap))
+            // Ni la copie de l'écran, peut-être périmée, ni toute la ligne réécrite.
+            repository.toggleShownOnMap(track.id)
         }
     }
 

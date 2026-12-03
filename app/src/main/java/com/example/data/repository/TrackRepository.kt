@@ -1769,6 +1769,12 @@ class TrackRepository private constructor(private val database: AppDatabase) {
         trackDao.updateTrack(track)
     }
 
+    /** Bascule l'œil d'un parcours en base (voir [TrackDao.toggleShownOnMap]). */
+    suspend fun toggleShownOnMap(trackId: Long) {
+        com.example.util.DebugLog.d("Base", "toggleShownOnMap(trackId=$trackId)")
+        trackDao.toggleShownOnMap(trackId)
+    }
+
     suspend fun setShownOnMap(trackIds: List<Long>, shown: Boolean) {
         com.example.util.DebugLog.d("Base", "setShownOnMap(trackIds=${trackIds.size} éléments, shown=$shown)")
         // SQLite borne le nombre de paramètres d'une requête : par paquets.

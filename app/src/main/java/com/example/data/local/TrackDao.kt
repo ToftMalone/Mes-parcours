@@ -262,6 +262,15 @@ interface TrackDao {
     @Query("UPDATE tracks SET isSelectedForMap = :shown WHERE id IN (:trackIds)")
     suspend fun setShownOnMap(trackIds: List<Long>, shown: Boolean)
 
+    /**
+     * L'œil d'un parcours : bascule faite par la base elle-même, d'après la valeur
+     * qu'elle tient, et non d'après la copie de l'écran. Deux appuis rapprochés lisaient
+     * la même copie, pas encore rafraîchie, et affichaient deux fois au lieu de basculer
+     * deux fois.
+     */
+    @Query("UPDATE tracks SET isSelectedForMap = NOT isSelectedForMap WHERE id = :trackId")
+    suspend fun toggleShownOnMap(trackId: Long)
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertTrackPoint(point: TrackPoint): Long
 

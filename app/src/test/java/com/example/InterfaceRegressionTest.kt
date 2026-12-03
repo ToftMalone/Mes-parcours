@@ -254,4 +254,24 @@ class InterfaceRegressionTest {
         compose.mainClock.advanceTimeBy(800)
         assertTrue(isDrawn("track_card_4"))
     }
+
+    @Test
+    fun deux_appuis_sur_l_oeil_remettent_le_parcours_comme_avant() {
+        seed(1)
+        val copy = runBlocking { db.trackDao.getTrackById(1)!! }
+        assertFalse(copy.isSelectedForMap)
+        // Deux appuis rapprochés : l'écran n'a pas encore reçu la première écriture, et
+        // passe deux fois la même copie.
+        viewModel.toggleTrackSelectionForMap(copy)
+        viewModel.toggleTrackSelectionForMap(copy)
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            Thread.sleep(20)
+        }
+        assertFalse(
+            "deux appuis sur l'œil ont laissé le parcours affiché",
+            runBlocking { db.trackDao.getTrackById(1)!!.isSelectedForMap }
+        )
+    }
 }

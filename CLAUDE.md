@@ -1067,8 +1067,8 @@ réseau) et ombres peu fidèles.
 ## État actuel
 
 - `assembleDebug` et `testDebugUnitTest` passent.
-- 270 tests unitaires en 30 suites : `ScreensScreenshotTest` (43, captures seules —
-  voir « Refonte de l'interface »), `InterfaceRegressionTest` (4), `Iso8601Test` (16), `UpdateManifestTest` (16),
+- 271 tests unitaires en 30 suites : `ScreensScreenshotTest` (43, captures seules —
+  voir « Refonte de l'interface »), `InterfaceRegressionTest` (5), `Iso8601Test` (16), `UpdateManifestTest` (16),
   `CleanTrackTest` (15), `SplitTrackTest` (14), `CutPortionTest` (19), `ExtendTrackTest` (5), `TrashTest` (11), `DebugLogTest` (5), `TouchLogTest` (2), `BearingTest` (10),
   `SolarTimesTest` (9), `KmlColorTest` (8), `AltitudeSmootherTest` (7), `KmlExportTest` (16), `KmlRoundTripTest` (7),
   `RecordingGuardsTest` (7), `KmlStyleTableTest` (8), `TrackSegmentsTest` (7),
@@ -1655,9 +1655,12 @@ trois qui se testent (ses tests échouent sur l'ancien code).
 - La fiche du parcours en cours d'enregistrement ne se redessine pas au fil des points :
   ses points ne sont relus qu'au changement de zone de la carte, et cette carte-là ne
   bouge pas.
-- L'œil d'un parcours, le renommage et l'apparence réécrivent toute la ligne du parcours
-  depuis la copie de l'écran : deux appuis très rapprochés sur l'œil l'affichent au lieu
-  de le remettre comme avant.
+- Le renommage et l'apparence réécrivent toute la ligne du parcours depuis la copie de
+  l'écran. **L'œil, lui, est corrigé dans un second temps, à la demande de l'auteur** :
+  deux appuis très rapprochés passaient la même copie, pas encore rafraîchie, et
+  affichaient le parcours au lieu de le remettre comme avant. La base bascule elle-même
+  la valeur qu'elle tient (`TrackDao.toggleShownOnMap`, `NOT isSelectedForMap`), sans
+  réécrire le reste de la ligne. `InterfaceRegressionTest` verrouille.
 - Dans les outils, avec d'autres traces en fond, `BackgroundTrack` (une data class qui
   porte une fonction) n'est jamais égal à lui-même d'une recomposition à l'autre : la
   carte de l'outil se redessine entièrement à chaque frappe dans le champ du nom. Sans
