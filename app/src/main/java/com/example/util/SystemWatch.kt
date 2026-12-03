@@ -134,7 +134,19 @@ object SystemWatch {
                 main.post { lastBeat.set(SystemClock.uptimeMillis()) }
                 // uptimeMillis s'arrête quand le téléphone dort : une veille ne passe
                 // jamais pour un blocage.
+                val before = SystemClock.uptimeMillis()
                 Thread.sleep(1_000L)
+                // Mais il continue quand Android **gèle le processus** en arrière-plan
+                // (Android 11+) : au dégel, ce fil et le fil principal repartent
+                // ensemble, avec un dernier battement vieux de plusieurs minutes. Sans
+                // cette garde, chaque retour au premier plan notait un faux « BLOQUÉ »,
+                // pile du fil principal au repos à l'appui — de quoi lancer un diagnostic
+                // sur un gel qui n'a jamais eu lieu. Une pause qui a duré bien plus que
+                // demandé dit que ce fil a été suspendu lui aussi : on repart de zéro.
+                if (SystemClock.uptimeMillis() - before > 1_500L) {
+                    lastBeat.set(SystemClock.uptimeMillis())
+                    continue
+                }
                 val beat = lastBeat.get()
                 val silence = SystemClock.uptimeMillis() - beat
                 if (silence >= 2_000L) {

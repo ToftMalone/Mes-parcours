@@ -143,8 +143,9 @@ object UpdateDownloader {
             // qu'un téléchargement s'est arrêté en route. C'est l'empreinte qui
             // tranche vraiment, quand la publication en annonce une.
             if (total > 0 && partial.length() != total) {
+                val received = partial.length()
                 partial.delete()
-                return@withContext fail("fichier incomplet : ${partial.length()} octets sur $total")
+                return@withContext fail("fichier incomplet : $received octets sur $total")
             }
 
             if (update.sha256 != digest.digest().toHexString()) {

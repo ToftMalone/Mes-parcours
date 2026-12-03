@@ -165,6 +165,27 @@ class KmlRoundTripTest {
     }
 
     @Test
+    fun `un KML aux noms de dossiers recopies a l'exces est refuse`() {
+        // Soixante dossiers imbriqués aux noms de 500 caractères, puis des milliers de
+        // tracés d'un point : chaque tracé recopierait 30 000 caractères de chemin.
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "d".repeat(500)
+        val open = (1..60).joinToString("") { "<Folder><name>$name</name>" }
+        val close = "</Folder>".repeat(60)
+        val placemarks = (0 until 1_200).joinToString("") {
+            "<Placemark><LineString><coordinates>6.${it.toString().padStart(4, '0')},45,0</coordinates></LineString></Placemark>"
+        }
+        val file = File(context.cacheDir, "chemins.kml")
+        file.writeText("<?xml version=\"1.0\"?><kml xmlns=\"http://www.opengis.net/kml/2.2\"><Document>$open$placemarks$close</Document></kml>")
+        var stored = 0L
+        val result = runCatching {
+            Importer.importFromUri(context, Uri.fromFile(file), 7L, onPlacemark = { stored += it.folderPath?.length ?: 0; 1L }) { }
+        }
+        assertTrue("import refusé", result.isFailure)
+        assertTrue("arrêté à la borne : $stored", stored <= com.example.util.MAX_PLACEMARK_META_CHARS)
+    }
+
+    @Test
     fun `un KML aux dossiers imbriques a l'exces est refuse`() {
         // Chaque dossier ouvert allonge le chemin recopié dans chaque tracé : un
         // fichier piégé faisait écrire des mégaoctets par tracé, jusqu'à remplir le

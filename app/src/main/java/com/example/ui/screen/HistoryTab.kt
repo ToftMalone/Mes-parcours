@@ -180,7 +180,14 @@ fun HistoryTab(
             )
         }
     }
-    val importFile = { filePickerLauncher.launch("*/*") }
+    // Un seul import à la fois : le bouton flottant est désactivé pendant l'import, mais
+    // celui de l'état vide (« Importer un fichier ») ne l'était pas — et la catégorie est
+    // justement vide tant que le premier import n'a pas fini. Deux imports en même temps
+    // se disputaient la barre de progression et doublaient la charge sur la base.
+    val importFile = {
+        if (viewModel.importProgress.value == null) filePickerLauncher.launch("*/*")
+        else messenger.show(context.getString(R.string.import_already_running), Icons.Rounded.UploadFile)
+    }
 
     // Trois catégories qui ne se recouvrent pas : un parcours fusionné quitte celle
     // dont il venait, sinon il apparaîtrait deux fois dans l'historique.

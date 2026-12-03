@@ -87,6 +87,9 @@ internal fun cleanImportedName(raw: String): String {
 /** Profondeur d'imbrication des balises au-delà de laquelle un KML est refusé (voir KmlHandler). */
 internal const val MAX_KML_DEPTH = 64
 
+/** Cumul maximal, par fichier, des noms de tracés et des chemins de dossiers gardés en base. */
+internal const val MAX_PLACEMARK_META_CHARS = 32L * 1024 * 1024
+
 /** Nom d'élément KML sans préfixe de namespace, en minuscules. */
 private fun kmlTagOf(localName: String?, qName: String?): String {
     val raw = if (!localName.isNullOrEmpty()) localName else qName ?: return ""
@@ -869,12 +872,25 @@ private class KmlHandler(
     /** Identifiant du tracé en cours une fois enregistré : au premier point, quand son nom et son style sont connus. */
     private var placemarkId: Long? = null
     private var placemarkSaved = false
+    private var placemarkMetaChars = 0L
 
     private fun currentPlacemarkId(): Long? {
         if (!inPlacemark || onPlacemark == null) return null
         if (!placemarkSaved) {
             placemarkSaved = true
             val folders = containerNames.map { it ?: "" }
+            // Le chemin des dossiers est recopié dans chaque tracé : la borne de
+            // profondeur limite sa taille (une trentaine de kilo-octets au pire), pas
+            // le nombre de tracés. Un fichier piégé d'un million de tracés d'un point,
+            // au fond de dossiers aux noms longs, faisait encore écrire des dizaines de
+            // gigaoctets à partir de soixante mégaoctets. Au-delà de
+            // [MAX_PLACEMARK_META_CHARS] cumulés, l'import est refusé ; un vrai fichier
+            // Google Earth de plusieurs centaines de tracés en est à quelques dizaines
+            // de kilo-octets.
+            placemarkMetaChars += (placemarkName?.length ?: 0) + folders.sumOf { it.length + 1 }
+            if (placemarkMetaChars > MAX_PLACEMARK_META_CHARS) {
+                throw org.xml.sax.SAXException("Fichier KML : noms de tracés et de dossiers démesurés")
+            }
             placemarkId = onPlacemark.invoke(
                 TrackPlacemark(
                     name = placemarkName,

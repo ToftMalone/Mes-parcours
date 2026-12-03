@@ -211,6 +211,7 @@
     <string name="trash_button_emptying">Vidage… %1$d %%</string>
     <string name="import_progress">Import en cours… %1$d %%</string>
     <string name="import_progress_unknown">Import en cours…</string>
+    <string name="import_already_running">Un import est déjà en cours</string>
     <string name="progress_percent">%1$d %%</string>
     <string name="export_progress">Export en cours… %1$d %%</string>
     <string name="trash_emptying">Vidage de la corbeille… %1$d %%</string>

@@ -1061,10 +1061,10 @@ réseau) et ombres peu fidèles.
 ## État actuel
 
 - `assembleDebug` et `testDebugUnitTest` passent.
-- 264 tests unitaires en 29 suites : `ScreensScreenshotTest` (43, captures seules —
+- 265 tests unitaires en 29 suites : `ScreensScreenshotTest` (43, captures seules —
   voir « Refonte de l'interface »), `Iso8601Test` (16), `UpdateManifestTest` (16),
   `CleanTrackTest` (15), `SplitTrackTest` (14), `CutPortionTest` (19), `ExtendTrackTest` (5), `TrashTest` (11), `DebugLogTest` (5), `TouchLogTest` (2), `BearingTest` (10),
-  `SolarTimesTest` (9), `KmlColorTest` (8), `AltitudeSmootherTest` (7), `KmlExportTest` (16), `KmlRoundTripTest` (5),
+  `SolarTimesTest` (9), `KmlColorTest` (8), `AltitudeSmootherTest` (7), `KmlExportTest` (16), `KmlRoundTripTest` (6),
   `RecordingGuardsTest` (7), `KmlStyleTableTest` (8), `TrackSegmentsTest` (7),
   `CoordinateTokenizerTest` (6), `DarkTilesColorFilterTest` (6),
   `DesignSystemScreenshotTest` (6, captures seules), `ElevationAccumulatorTest` (6),
@@ -1530,6 +1530,54 @@ publication.
 - **Pas de `FLAG_SECURE`** : la carte (et donc le domicile) apparaît dans l'aperçu des
   applications récentes et sur les captures d'écran. Le poser interdirait aussi les
   captures dont l'auteur et son père se servent pour signaler les défauts.
+
+### Audit de la 2.4
+
+À la demande de l'auteur (« failles de sécurité, bugs ou autre »), sur le code ajouté
+depuis la relecture d'après la 2.3.17 puis sur le manifeste, les règles de sauvegarde,
+la mise à jour, la publication et le dépôt. **Rien qui permette de pirater le
+téléphone** ; les surfaces déjà durcies tiennent (aucun composant exporté de plus,
+`PendingIntent` immuables, aucun secret versionné, pas de SQL composé). Quatre défauts
+corrigés, trois relevés.
+
+**Corrigés :**
+
+1. **Faux « Fil principal : BLOQUÉ » dans le journal** (introduit en 2.4). Le chien de
+   garde mesure en `uptimeMillis`, qui continue de courir quand Android gèle le
+   processus en arrière-plan : à chaque dégel, il notait un blocage de plusieurs
+   minutes qui n'avait jamais eu lieu. Il ignore désormais un tour où sa propre pause a
+   duré bien plus que demandé. **Dans un journal de la 2.4, un « BLOQUÉ » dont la pile
+   est au repos (`nativePollOnce`) juste après un retour au premier plan est ce faux
+   positif.**
+2. **Amplification à l'import d'un KML** : la borne de profondeur (64) limitait la
+   taille du chemin de dossiers recopié dans chaque tracé, pas le nombre de tracés — un
+   fichier de 60 Mo en écrivait encore des dizaines de gigaoctets. Cumul des noms et
+   chemins borné à `MAX_PLACEMARK_META_CHARS` (32 millions de caractères), import refusé
+   au-delà. `KmlRoundTripTest` verrouille.
+3. **Deux imports en même temps** : le bouton flottant était désactivé pendant un
+   import, pas celui de l'état vide de l'onglet « Importés » — vide, justement, tant que
+   l'import n'a pas fini.
+4. Le journal d'un téléchargement de mise à jour incomplet annonçait toujours
+   « 0 octets » (taille lue après l'effacement du fichier).
+
+**Relevés, à trancher par l'auteur :**
+
+- **Les épingles et les polygones de Google Earth sont importés comme des tracés.** Tout
+  `<coordinates>` d'un `<Placemark>` est pris : une épingle (`<Point>`) devient un
+  tronçon d'un seul point, qui ressort à l'export en `<LineString>` d'une coordonnée —
+  ni épingle ni tracé ; un `<Polygon>` devient une ligne. Les garder tels quels
+  demanderait de retenir le type de géométrie par tracé (migration) ; les ignorer les
+  ferait disparaître du fichier réexporté, comme les images superposées.
+- **`main` n'a aucune règle de protection visible** (aucun « ruleset »), et tout ce qui
+  peut y pousser peut déclencher `release.yml`, donc publier une mise à jour signée —
+  une session d'assistant comprise. C'est le chemin déjà décrit (« le compte GitHub ») ;
+  l'environnement protégé avec approbation reste la parade.
+- Les APK versés sous `app/build/outputs/apk/` (2.0.1, dont une **release signée**) sont
+  de vieilles versions téléchargeables, sans les correctifs de sécurité depuis. Android
+  refuse de les installer par-dessus une version plus récente ; à retirer du dépôt.
+- Toujours ouverts, déjà arbitrés : coordonnées `NaN`, `Infinity` ou hors plage
+  acceptées à l'import ; osmdroid, archivé par ses auteurs fin 2024, ne reçoit plus de
+  correctifs.
 
 ### Audit batterie de la 1.2
 
