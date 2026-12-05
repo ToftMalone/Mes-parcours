@@ -92,10 +92,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.Track
 import com.example.ui.component.TrackThicknessControl
+import com.example.ui.component.BackgroundMotif
 import com.example.ui.component.CookieShape
 import com.example.ui.component.LocalAppMessenger
 import com.example.ui.component.MpDialog
@@ -1112,25 +1114,32 @@ private fun CategoryEmptyState(
     modifier: Modifier = Modifier
 ) {
     val colors = MaterialTheme.colorScheme
+    // [halo] : la forme pâle qui tourne derrière le badge. Le badge carré de
+    // « Fusionnés » dépassait des creux d'un cookie : il prend un soleil plus grand, dont
+    // les creux passent au-delà de ses coins.
     data class Empty(
         val icon: ImageVector, val bg: Color, val fg: Color, val shape: Shape,
+        val halo: Shape, val haloSize: Dp,
         val title: String, val body: String, val button: String, val buttonIcon: ImageVector
     )
     val e = when (category) {
         HistoryCategory.RECORDED -> Empty(
             Icons.Rounded.Hiking, colors.primaryContainer, colors.onPrimaryContainer, CookieShape,
+            SunShape, 232.dp,
             stringResource(R.string.empty_recorded_title),
             stringResource(R.string.empty_recorded_body),
             stringResource(R.string.empty_recorded_button), Icons.Rounded.RadioButtonChecked
         )
         HistoryCategory.IMPORTED -> Empty(
             Icons.Rounded.UploadFile, colors.tertiaryContainer, colors.onTertiaryContainer, SunShape,
+            CookieShape, 232.dp,
             stringResource(R.string.empty_imported_title),
             stringResource(R.string.empty_imported_body),
             stringResource(R.string.empty_imported_button), Icons.Rounded.UploadFile
         )
         HistoryCategory.MERGED -> Empty(
             Icons.Rounded.Merge, colors.secondaryContainer, colors.onSecondaryContainer, RoundedCornerShape(44.dp),
+            SunShape, 258.dp,
             stringResource(R.string.empty_merged_title),
             stringResource(R.string.empty_merged_body),
             stringResource(R.string.empty_merged_button), Icons.Rounded.Handyman
@@ -1144,14 +1153,26 @@ private fun CategoryEmptyState(
             .padding(horizontal = 36.dp)
             .testTag("history_empty_${category.name.lowercase()}")
     ) {
-        ShapeBadge(
-            icon = e.icon,
-            containerColor = e.bg,
-            contentColor = e.fg,
-            shape = e.shape,
-            size = 168.dp,
-            iconSize = 72.dp
-        )
+        // Un halo pâle qui tourne derrière le badge, d'une autre forme que lui : un
+        // écran vide qui reste vivant. Il ne compte pas dans la mise en page.
+        Box(contentAlignment = Alignment.Center) {
+            BackgroundMotif(
+                shape = e.halo,
+                color = e.bg.copy(alpha = 0.5f),
+                size = e.haloSize,
+                clockwise = false,
+                turnMillis = 36_000,
+                breathMillis = 8_200
+            )
+            ShapeBadge(
+                icon = e.icon,
+                containerColor = e.bg,
+                contentColor = e.fg,
+                shape = e.shape,
+                size = 168.dp,
+                iconSize = 72.dp
+            )
+        }
         Spacer(modifier = Modifier.height(24.dp))
         Text(
             text = e.title,

@@ -9,6 +9,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -17,9 +18,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -59,6 +62,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -224,6 +228,44 @@ fun AnimatedMotif(
 
 /** Amplitude du souffle d'un motif décoratif : sa taille varie de ±7 %. */
 private const val MOTIF_BREATH = 0.07f
+
+/**
+ * [AnimatedMotif] posé dans une boîte sans compter dans sa taille : la boîte garde celle
+ * de son contenu, même plus petit que le motif (la carte « Distance » d'une fiche est
+ * moins haute que son soleil). Placé comme par `align` puis `offset` : [alignment] le
+ * pose contre un coin, [offset] l'en fait sortir. Au centre et sans décalage, c'est un
+ * halo derrière ce qui suit dans la boîte (états vides, attente des outils).
+ *
+ * Ce qui dépasse n'est rogné que si la boîte rogne : une carte (`clip`) coupe son motif
+ * à ses coins arrondis, un halo déborde librement.
+ */
+@Composable
+fun BoxScope.BackgroundMotif(
+    shape: Shape,
+    color: Color,
+    size: Dp,
+    alignment: Alignment = Alignment.Center,
+    offset: DpOffset = DpOffset.Zero,
+    clockwise: Boolean = true,
+    turnMillis: Int = 24_000,
+    breathMillis: Int = 6_700
+) {
+    Box(
+        modifier = Modifier
+            .matchParentSize()
+            // Mesuré sans borne, le motif garde sa taille, et la boîte celle du parent.
+            .wrapContentSize(alignment, unbounded = true)
+    ) {
+        AnimatedMotif(
+            shape = shape,
+            color = color,
+            modifier = Modifier.offset(offset.x, offset.y).size(size),
+            clockwise = clockwise,
+            turnMillis = turnMillis,
+            breathMillis = breathMillis
+        )
+    }
+}
 
 /**
  * Tuile colorée d'un parcours : l'icône d'itinéraire, en blanc sur la couleur du

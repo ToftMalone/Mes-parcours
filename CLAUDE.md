@@ -1018,17 +1018,32 @@ changeait d'un coup :
   déplie et dont l'icône secoue à chaque parcours qui y entre, halo qui pulse autour
   de la pastille d'enregistrement du dock (seulement pendant un enregistrement vu d'un
   autre onglet).
-- **Motifs décoratifs des cartes** (`AnimatedMotif`, `Expressive.kt`), demandés par
-  l'auteur « dans toute l'app » : les grandes formes pâles des coins de carte (version
-  installée dans « Nouveautés », dédicace d'« À propos ») tournent lentement et
-  respirent (±7 %), deux motifs d'une même carte en sens contraires et à des rythmes
-  différents. Valeurs lues dans `graphicsLayer` (ni recomposition ni mise en page à
-  chaque image), transparence portée par la couleur (un `alpha` de couche composerait
-  hors écran), immobiles et identiques à la maquette à l'instant zéro, donc sur les
-  captures. **Tout nouveau motif de ce genre passe par lui.** Pour regarder le
-  mouvement : horloge des tests arrêtée **avant** que la page ne compose le motif (avec
-  l'horloge automatique, les tests coupent les animations infinies), puis une image
-  par seconde ; à 3 s d'écart, le cookie a tourné d'un lobe pile et paraît immobile.
+- **Motifs décoratifs** (`AnimatedMotif`, `Expressive.kt`), demandés par l'auteur
+  « dans toute l'app » : les grandes formes pâles des coins de carte (version installée
+  dans « Nouveautés », dédicace d'« À propos ») tournent lentement et respirent
+  (±7 %), deux motifs d'une même carte en sens contraires et à des rythmes différents.
+  Valeurs lues dans `graphicsLayer` (ni recomposition ni mise en page à chaque image),
+  transparence portée par la couleur (un `alpha` de couche composerait hors écran),
+  immobiles et identiques à la maquette à l'instant zéro, donc sur les captures.
+  **Tout nouveau motif de ce genre passe par lui.** Pour regarder le mouvement :
+  horloge des tests arrêtée **avant** que la page ne compose le motif (avec l'horloge
+  automatique, les tests coupent les animations infinies), puis une image par seconde ;
+  à 3 s d'écart, le cookie a tourné d'un lobe pile et paraît immobile.
+- **Puis ajoutés ailleurs**, à sa demande (« là où ça fait sens ») : un soleil dans le
+  coin de la carte « Distance / Durée » d'une fiche, un cookie dans celui de la carte
+  « Version disponible » des réglages, et des **halos** — une forme pâle, plus grande et
+  d'une autre forme, qui tourne derrière un badge — sur les trois états vides de
+  l'historique et derrière le cookie de l'attente des outils. Tous passent par
+  `BackgroundMotif`, qui pose le motif sans le compter dans la taille de la boîte : une
+  carte moins haute que son motif garde sa hauteur, un halo ne pousse pas le texte. Le
+  badge carré de « Fusionnés » a un soleil plus grand (258 dp) : il dépassait des creux
+  d'un cookie.
+- **Pas de motif sur « Enregistrer »**, ni sur un écran qui reste affiché des heures :
+  un motif fait redessiner la fenêtre à chaque image tant qu'il est visible, et
+  l'écran ne s'éteint jamais dans l'application (`FLAG_KEEP_SCREEN_ON`). Compose 1.7,
+  celui du projet, n'offre aucun moyen de réduire la cadence d'une animation (vérifié :
+  aucune classe de cadence dans `ui-android` 1.7.0). Pas de motif non plus sur les cartes d'alerte ou de blocage (parcours sans
+  point, localisation refusée) : elles doivent rester sobres.
 
 Avec le halo du dock, ces motifs sont les seules horloges d'animation permanentes
 ajoutées, et seulement tant qu'ils sont à l'écran (Compose les suspend en

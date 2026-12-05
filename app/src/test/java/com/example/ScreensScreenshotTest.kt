@@ -371,7 +371,11 @@ class ScreensScreenshotTest {
                 androidx.compose.foundation.layout.Box(
                     androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.material3.MaterialTheme.colorScheme.background)
                 ) {
-                    com.example.ui.screen.BusyState("Découpage en cours…", "Retrait de la portion choisie", 0.42f)
+                    // Centré comme dans l'application, où il prend la hauteur restante.
+                    com.example.ui.screen.BusyState(
+                        "Découpage en cours…", "Retrait de la portion choisie", 0.42f,
+                        androidx.compose.ui.Modifier.fillMaxSize()
+                    )
                 }
             }
         }

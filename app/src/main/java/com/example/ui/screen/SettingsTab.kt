@@ -76,10 +76,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
-import com.example.ui.component.AnimatedMotif
+import com.example.ui.component.BackgroundMotif
 import com.example.ui.component.CookieShape
 import com.example.ui.component.aboveDock
 import com.example.ui.component.LocalAppMessenger
@@ -371,55 +372,68 @@ private fun DebugLogRow() {
 @Composable
 private fun UpdateAvailableCard(update: AvailableUpdate, onShowUpdate: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(28.dp))
             .background(colors.tertiaryContainer)
             .clickable(onClick = onShowUpdate)
-            .padding(start = 18.dp, end = 16.dp, top = 16.dp, bottom = 16.dp)
             .testTag("update_available_card")
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
+        // Un cookie qui dépasse du coin, derrière le bouton : une nouvelle version, ça se fête.
+        BackgroundMotif(
+            shape = CookieShape,
+            color = colors.tertiary.copy(alpha = 0.16f),
+            size = 96.dp,
+            alignment = Alignment.TopEnd,
+            offset = DpOffset(28.dp, (-44).dp)
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier
-                .size(48.dp)
-                .clip(SunShape)
-                .background(colors.tertiary)
+                .fillMaxWidth()
+                .padding(start = 18.dp, end = 16.dp, top = 16.dp, bottom = 16.dp)
         ) {
-            Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = colors.tertiaryContainer, modifier = Modifier.size(24.dp))
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                stringResource(R.string.settings_update_available, update.versionName),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.onTertiaryContainer
-            )
-            if (update.notes.isNotEmpty()) {
-                Text(
-                    update.notes.joinToString(", "),
-                    fontSize = 13.sp,
-                    lineHeight = 17.sp,
-                    color = colors.onTertiaryContainer,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(SunShape)
+                    .background(colors.tertiary)
+            ) {
+                Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = colors.tertiaryContainer, modifier = Modifier.size(24.dp))
             }
-        }
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .height(40.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(colors.tertiary)
-                .clickable(onClick = onShowUpdate)
-                .padding(horizontal = 16.dp)
-                .testTag("show_update_button")
-        ) {
-            Text(stringResource(R.string.settings_update_view), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.onTertiary)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.settings_update_available, update.versionName),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onTertiaryContainer
+                )
+                if (update.notes.isNotEmpty()) {
+                    Text(
+                        update.notes.joinToString(", "),
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp,
+                        color = colors.onTertiaryContainer,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(colors.tertiary)
+                    .clickable(onClick = onShowUpdate)
+                    .padding(horizontal = 16.dp)
+                    .testTag("show_update_button")
+            ) {
+                Text(stringResource(R.string.settings_update_view), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.onTertiary)
+            }
         }
     }
 }
@@ -1268,13 +1282,12 @@ private fun InstalledReleaseCard(release: Release) {
             .background(colors.primaryContainer)
     ) {
         // Cookie décoratif dans le coin, comme sur la maquette ; il tourne et respire.
-        AnimatedMotif(
+        BackgroundMotif(
             shape = CookieShape,
             color = colors.primary.copy(alpha = 0.18f),
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .offset(x = 30.dp, y = (-30).dp)
-                .size(120.dp)
+            size = 120.dp,
+            alignment = Alignment.TopEnd,
+            offset = DpOffset(30.dp, (-30).dp)
         )
         Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 22.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1382,24 +1395,22 @@ private fun AboutPage(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 .background(colors.tertiaryContainer)
         ) {
             // Les deux motifs tournent en sens contraires, à des rythmes différents.
-            AnimatedMotif(
+            BackgroundMotif(
                 shape = SunShape,
                 color = colors.tertiary.copy(alpha = 0.14f),
+                size = 150.dp,
+                alignment = Alignment.BottomStart,
+                offset = DpOffset((-40).dp, 50.dp),
                 clockwise = false,
                 turnMillis = 32_000,
-                breathMillis = 7_500,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .offset(x = (-40).dp, y = 50.dp)
-                    .size(150.dp)
+                breathMillis = 7_500
             )
-            AnimatedMotif(
+            BackgroundMotif(
                 shape = CookieShape,
                 color = colors.tertiary.copy(alpha = 0.14f),
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = 30.dp, y = (-40).dp)
-                    .size(110.dp)
+                size = 110.dp,
+                alignment = Alignment.TopEnd,
+                offset = DpOffset(30.dp, (-40).dp)
             )
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,

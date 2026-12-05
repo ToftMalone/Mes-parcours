@@ -109,6 +109,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.Track
 import com.example.data.repository.TrackRepository
 import com.example.ui.component.MpTextButton
+import com.example.ui.component.BackgroundMotif
 import com.example.ui.component.CookieShape
 import com.example.ui.component.LocalAppMessenger
 import com.example.ui.component.MpSheet
@@ -432,13 +433,25 @@ internal fun BusyState(title: String, subtitle: String, progress: Float?, modifi
             .padding(bottom = 80.dp)
             .testTag("tool_busy")
     ) {
-        Box(
-            modifier = Modifier
-                .size(96.dp)
-                .rotate(angle)
-                .clip(CookieShape)
-                .background(MaterialTheme.colorScheme.primary)
-        )
+        // Derrière le cookie qui tourne, un soleil pâle qui tourne en sens inverse, plus
+        // lentement. Il ne compte pas dans la mise en page.
+        Box(contentAlignment = Alignment.Center) {
+            BackgroundMotif(
+                shape = SunShape,
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                size = 150.dp,
+                clockwise = false,
+                turnMillis = 16_000,
+                breathMillis = 5_900
+            )
+            Box(
+                modifier = Modifier
+                    .size(96.dp)
+                    .rotate(angle)
+                    .clip(CookieShape)
+                    .background(MaterialTheme.colorScheme.primary)
+            )
+        }
         Spacer(modifier = Modifier.height(28.dp))
         Text(title, style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = null), textAlign = TextAlign.Center)
         if (subtitle.isNotEmpty()) {

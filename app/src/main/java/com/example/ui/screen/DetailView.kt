@@ -72,10 +72,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.Track
 import com.example.data.model.TrackPoint
+import com.example.ui.component.BackgroundMotif
 import com.example.ui.component.CookieShape
 import com.example.ui.component.LocalAppMessenger
 import com.example.ui.component.MapViewContainer
@@ -516,33 +518,49 @@ private fun TrackStatsContent(
     TrackMeta(track, trackColor)
 
     Spacer(modifier = Modifier.height(16.dp))
-    // Distance et durée : la carte vedette, sur toute la largeur.
-    Row(
-        verticalAlignment = Alignment.Bottom,
+    // Distance et durée : la carte vedette, sur toute la largeur, avec un soleil qui
+    // dépasse du coin (le motif ne compte pas dans sa hauteur, voir BackgroundMotif).
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(28.dp))
             .background(colors.primaryContainer)
-            .padding(horizontal = 20.dp, vertical = 16.dp)
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(stringResource(R.string.detail_stat_distance), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.onPrimaryContainer)
-            Text(
-                FormatUtils.formatDistanceShort(track.totalDistance),
-                style = StatXlTextStyle.copy(fontSize = 52.sp, lineHeight = 54.sp, letterSpacing = (-1).sp),
-                color = colors.onPrimaryContainer,
-                maxLines = 1,
-                modifier = Modifier.padding(top = 4.dp)
-            )
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            Text(stringResource(R.string.detail_stat_duration), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.onPrimaryContainer)
-            Text(
-                FormatUtils.formatDurationShort(track.duration),
-                style = MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp, lineHeight = 32.sp),
-                color = colors.onPrimaryContainer,
-                modifier = Modifier.padding(top = 4.dp)
-            )
+        BackgroundMotif(
+            shape = SunShape,
+            color = colors.primary.copy(alpha = 0.16f),
+            size = 118.dp,
+            alignment = Alignment.TopEnd,
+            offset = DpOffset(34.dp, (-46).dp),
+            clockwise = false,
+            turnMillis = 32_000,
+            breathMillis = 7_500
+        )
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 16.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(stringResource(R.string.detail_stat_distance), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.onPrimaryContainer)
+                Text(
+                    FormatUtils.formatDistanceShort(track.totalDistance),
+                    style = StatXlTextStyle.copy(fontSize = 52.sp, lineHeight = 54.sp, letterSpacing = (-1).sp),
+                    color = colors.onPrimaryContainer,
+                    maxLines = 1,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(stringResource(R.string.detail_stat_duration), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.onPrimaryContainer)
+                Text(
+                    FormatUtils.formatDurationShort(track.duration),
+                    style = MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp, lineHeight = 32.sp),
+                    color = colors.onPrimaryContainer,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
         }
     }
 
