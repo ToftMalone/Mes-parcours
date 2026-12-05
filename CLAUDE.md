@@ -545,6 +545,25 @@ Depuis un point qui n'est pas un bout, `extendFromPoint` ajoute une **branche** 
 tronçon neuf en fin de parcours, qui part d'une copie du point choisi (rupture comprise)
 et dont les heures suivent la fin du parcours ; le reste est intact.
 
+**Un bout, c'est le bout d'un tronçon, pas seulement du parcours** (après la 2.5). Le
+père de l'auteur : « l'outil prolonger ne prolonge pas mais crée une nouvelle portion
+quand j'ouvre Earth ». Deux causes, reproduites sur un export KML avant correction :
+prolonger le bout de « Belgique » au milieu de son fichier « Mes traces » faisait une
+branche, ressortie en **second tracé « Belgique »** au bout du fichier ; et viser au doigt
+le bout d'un tracé tombait le plus souvent un peu avant lui, sur le dernier segment —
+encore une branche, ressortie en **multi-géométrie**. Désormais l'appui passe par
+`findExtendAnchor`, qui rabat la borne sur le premier ou le dernier point de son tronçon
+quand l'appui tombe à moins de la tolérance d'un appui (40 dp) de ce bout ; et
+`extendTrack` (paramètre `anchorId`) **insère le prolongement à sa place** : juste après
+le dernier point du tronçon, ou juste avant le premier (qui passe alors sa marque de
+rupture au premier point ajouté), en recopiant le parcours de part et d'autre
+(`copyPointRangeChunked` en deux plages). Au milieu du parcours, les heures du
+prolongement sont resserrées dans l'intervalle qui le sépare du tronçon voisin
+(`fitBetween`) : le temps ne recule jamais, les vitesses portées par les points restent
+celles de l'allure. Les tronçons se trouvent par `TrackDao.getNextBreakId` et
+`getSegmentOpening`. `ExtendTrackTest` verrouille (export KML compris : pas de second
+tracé, pas de multi-géométrie).
+
 `util/TrackExtender` fabrique les points : lignes droites d'un appui à l'autre, à
 l'allure moyenne du parcours (1,2 m/s à défaut), **redécoupées toutes les 5 s au plus**
 — sans quoi deux appuis éloignés seraient séparés de plusieurs minutes et
@@ -1067,9 +1086,9 @@ réseau) et ombres peu fidèles.
 ## État actuel
 
 - `assembleDebug` et `testDebugUnitTest` passent.
-- 271 tests unitaires en 30 suites : `ScreensScreenshotTest` (43, captures seules —
+- 274 tests unitaires en 30 suites : `ScreensScreenshotTest` (43, captures seules —
   voir « Refonte de l'interface »), `InterfaceRegressionTest` (5), `Iso8601Test` (16), `UpdateManifestTest` (16),
-  `CleanTrackTest` (15), `SplitTrackTest` (14), `CutPortionTest` (19), `ExtendTrackTest` (5), `TrashTest` (11), `DebugLogTest` (5), `TouchLogTest` (2), `BearingTest` (10),
+  `CleanTrackTest` (15), `SplitTrackTest` (14), `CutPortionTest` (19), `ExtendTrackTest` (8), `TrashTest` (11), `DebugLogTest` (5), `TouchLogTest` (2), `BearingTest` (10),
   `SolarTimesTest` (9), `KmlColorTest` (8), `AltitudeSmootherTest` (7), `KmlExportTest` (16), `KmlRoundTripTest` (7),
   `RecordingGuardsTest` (7), `KmlStyleTableTest` (8), `TrackSegmentsTest` (7),
   `CoordinateTokenizerTest` (6), `DarkTilesColorFilterTest` (6),

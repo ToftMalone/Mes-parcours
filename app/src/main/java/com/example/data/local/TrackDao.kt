@@ -156,6 +156,21 @@ interface TrackDao {
     @Query("SELECT * FROM track_points WHERE trackId = :trackId AND id < :beforeId ORDER BY id DESC LIMIT 1")
     suspend fun getPointBefore(trackId: Long, beforeId: Long): TrackPoint?
 
+    /**
+     * Le premier point qui ouvre un tronçon après [afterId], null s'il n'y en a plus : le
+     * tronçon de [afterId] finit juste avant lui, ou avec le parcours.
+     */
+    @Query("SELECT MIN(id) FROM track_points WHERE trackId = :trackId AND id > :afterId AND isDiscontinuous = 1")
+    suspend fun getNextBreakId(trackId: Long, afterId: Long): Long?
+
+    /**
+     * Le point qui ouvre le tronçon de [pointId] (lui-même, s'il le fait), null si aucune
+     * rupture ne le précède : le tronçon part alors du premier point du parcours, qui ne
+     * porte pas toujours la marque.
+     */
+    @Query("SELECT * FROM track_points WHERE trackId = :trackId AND id <= :pointId AND isDiscontinuous = 1 ORDER BY id DESC LIMIT 1")
+    suspend fun getSegmentOpening(trackId: Long, pointId: Long): TrackPoint?
+
     @Query("SELECT * FROM track_points WHERE trackId = :trackId ORDER BY id ASC LIMIT 1")
     suspend fun getFirstPoint(trackId: Long): TrackPoint?
 

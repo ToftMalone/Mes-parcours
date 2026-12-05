@@ -1896,7 +1896,9 @@ private fun ExtendTrackTool(
                     onTapTrack = { lowId, highId, tap, radius ->
                         val trackId = selectedTrack?.id
                         if (trackId != null) scope.launch {
-                            pointAnchor = viewModel.findPortionBound(trackId, lowId, highId, tap.latitude, tap.longitude, radius)
+                            // Près du bout d'un tracé, c'est ce bout qui est choisi : le tracé
+                            // s'allonge, au lieu d'une branche partie un peu avant lui.
+                            pointAnchor = viewModel.findExtendAnchor(trackId, lowId, highId, tap.latitude, tap.longitude, radius)
                                 ?: return@launch
                         }
                     },

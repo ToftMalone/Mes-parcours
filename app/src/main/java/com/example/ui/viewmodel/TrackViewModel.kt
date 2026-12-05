@@ -683,6 +683,19 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
             repository.findPortionBound(trackId, lowId, highId, lat, lon, radiusMeters)
         }
 
+    /** Le point d'où prolonger, rabattu sur le bout d'un tracé visé (voir [TrackRepository.findExtendAnchor]). */
+    suspend fun findExtendAnchor(
+        trackId: Long,
+        lowId: Long?,
+        highId: Long?,
+        lat: Double,
+        lon: Double,
+        radiusMeters: Double
+    ): com.example.util.PortionBound? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            repository.findExtendAnchor(trackId, lowId, highId, lat, lon, radiusMeters)
+        }
+
     /** Le tronçon touché d'un appui prolongé sur la carte (voir [TrackRepository.findSegment]). */
     suspend fun findSegment(trackId: Long, pointId: Long): TrackRepository.TrackSegment? =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {

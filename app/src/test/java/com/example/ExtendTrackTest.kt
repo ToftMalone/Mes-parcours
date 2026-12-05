@@ -168,4 +168,109 @@ class ExtendTrackTest {
 
         assertNoVisibleGap(db.trackDao.getPointsForTrack(newId).drop(1))
     }
+
+    /**
+     * Un fichier Google Earth de deux tracés dans un seul parcours : « Belgique », cinquante
+     * points vers le nord, puis « Luxembourg », cinquante autres ailleurs. Heures
+     * synthétiques, une seconde d'un point au suivant, comme à l'import d'un KML.
+     */
+    private suspend fun createTwoTraces(): Long {
+        val belgium = db.trackDao.insertPlacemarkBlocking(com.example.data.model.TrackPlacemark(name = "Belgique", folderPath = "Étranger"))
+        val luxembourg = db.trackDao.insertPlacemarkBlocking(com.example.data.model.TrackPlacemark(name = "Luxembourg", folderPath = "Étranger"))
+        val trackId = db.trackDao.insertTrack(
+            Track(name = "Mes traces", startTime = start, endTime = start + 99_000L, isImported = true)
+        )
+        db.trackDao.insertTrackPoints(
+            (0 until 100).map { i ->
+                val inBelgium = i < 50
+                TrackPoint(
+                    trackId = trackId,
+                    latitude = (if (inBelgium) 50.0 else 49.6) + (i % 50) * 1.5 / metersPerDegLat,
+                    longitude = if (inBelgium) 5.0 else 6.0,
+                    timestamp = start + i * 1_000L,
+                    isDiscontinuous = i == 0 || i == 50,
+                    placemarkId = if (inBelgium) belgium else luxembourg
+                )
+            }
+        )
+        return trackId
+    }
+
+    private suspend fun exportKml(trackId: Long): String {
+        val track = db.trackDao.getTrackById(trackId)!!
+        val out = StringBuilder()
+        com.example.util.Exporter.writeKml(out, track, repository.getPlacemarks(trackId), 3f) { action ->
+            runBlocking { repository.forEachPoint(trackId, action = action) }
+        }
+        return out.toString()
+    }
+
+    private fun placemarkNames(kml: String) =
+        Regex("<Placemark>\\s*<name>([^<]*)</name>").findAll(kml).map { it.groupValues[1] }.toList()
+
+    @Test
+    fun `le bout d'un tracé au milieu du fichier s'allonge à sa place`() = runBlocking {
+        // Rapporté par le père de l'auteur : « l'outil prolonger ne prolonge pas mais crée
+        // une nouvelle portion quand j'ouvre Earth ». Le prolongement de « Belgique »
+        // ressortait en second tracé « Belgique », au bout du fichier.
+        val trackId = createTwoTraces()
+        val points = db.trackDao.getPointsForTrack(trackId)
+        val endOfBelgium = points[49]
+        val taps = listOf(endOfBelgium.latitude + 150 / metersPerDegLat to 5.0)
+
+        val newId = repository.extendFromPoint(trackId, com.example.util.PortionBound.at(endOfBelgium), taps, "Mes traces", true)
+
+        val result = db.trackDao.getPointsForTrack(newId)
+        val added = result.subList(50, result.size - 50)
+        assertTrue("le prolongement suit la Belgique", added.isNotEmpty())
+        assertTrue("dans le tracé « Belgique »", added.all { it.placemarkId == endOfBelgium.placemarkId })
+        assertEquals(taps.last().first, added.last().latitude, 1e-9)
+        assertEquals("le Luxembourg ensuite, intact", points.drop(50).map { it.latitude }, result.takeLast(50).map { it.latitude })
+        assertEquals("une seule rupture : l'entrée au Luxembourg", listOf(result.size - 50),
+            result.indices.filter { result[it].isDiscontinuous })
+        result.zipWithNext().forEach { (a, b) -> assertTrue("le temps ne recule jamais", b.timestamp > a.timestamp) }
+        val track = db.trackDao.getTrackById(newId)!!
+        assertEquals("deux fois 73,5 m, plus 150 m dessinés", 297.0, track.totalDistance, 2.0)
+        assertEquals("la durée du fichier ne bouge pas", 99L, track.duration)
+
+        val kml = exportKml(newId)
+        assertEquals("pas de second « Belgique »", listOf("Belgique", "Luxembourg"), placemarkNames(kml))
+        assertFalse("ni multi-géométrie", kml.contains("<MultiGeometry>"))
+    }
+
+    @Test
+    fun `le début d'un tracé au milieu du fichier s'allonge à sa place`() = runBlocking {
+        val trackId = createTwoTraces()
+        val points = db.trackDao.getPointsForTrack(trackId)
+        val startOfLuxembourg = points[50]
+        val taps = listOf(startOfLuxembourg.latitude - 100 / metersPerDegLat to 6.0)
+
+        val newId = repository.extendFromPoint(trackId, com.example.util.PortionBound.at(startOfLuxembourg), taps, "Mes traces", true)
+
+        val result = db.trackDao.getPointsForTrack(newId)
+        assertEquals("la Belgique d'abord, intacte", points.take(50).map { it.latitude }, result.take(50).map { it.latitude })
+        val added = result.subList(50, result.size - 50)
+        assertTrue("dans le tracé « Luxembourg »", added.all { it.placemarkId == startOfLuxembourg.placemarkId })
+        assertEquals(taps.first().first, added.first().latitude, 1e-9)
+        assertEquals("le premier point ajouté ouvre le tracé, à la place de l'ancien", listOf(50),
+            result.indices.filter { result[it].isDiscontinuous })
+        result.zipWithNext().forEach { (a, b) -> assertTrue("le temps ne recule jamais", b.timestamp > a.timestamp) }
+        assertEquals(listOf("Belgique", "Luxembourg"), placemarkNames(exportKml(newId)))
+    }
+
+    @Test
+    fun `un appui près du bout d'un tracé choisit ce bout, un appui au milieu non`() = runBlocking {
+        val trackId = createTwoTraces()
+        val points = db.trackDao.getPointsForTrack(trackId)
+        val endOfBelgium = points[49]
+
+        // Au doigt, on vise le bout un peu avant lui : 10 m plus au sud, sur le tracé.
+        val nearEnd = repository.findExtendAnchor(trackId, null, null, endOfBelgium.latitude - 10 / metersPerDegLat, 5.0, 40.0)
+        assertTrue("rabattu sur le bout", nearEnd!!.isVertex)
+        assertEquals(endOfBelgium.id, nearEnd.point.id)
+
+        val middle = points[25]
+        val inMiddle = repository.findExtendAnchor(trackId, null, null, middle.latitude, 5.0, 10.0)
+        assertTrue("au milieu, le point touché reste", inMiddle!!.point.id != endOfBelgium.id && inMiddle.point.id != points[0].id)
+    }
 }

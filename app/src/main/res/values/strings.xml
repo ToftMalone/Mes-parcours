@@ -484,7 +484,7 @@
     <string name="cut_background_subtitle">Pour se repérer : elles s\'affichent en fond, et seule la trace choisie est coupée.</string>
     <string name="extend_background_title">Autres traces à afficher</string>
     <string name="extend_background_subtitle">Pour se repérer : elles s\'affichent en fond, et seule la trace choisie est prolongée.</string>
-    <string name="extend_hint_pick_point">Touchez le tracé à l\'endroit d\'où partir : un bout, ou n\'importe où, même en plein milieu (le prolongement y fera une branche, le reste du parcours ne bouge pas).</string>
+    <string name="extend_hint_pick_point">Touchez le tracé à l\'endroit d\'où partir. Près du bout d\'un tracé, c\'est ce tracé qui s\'allonge ; ailleurs, même en plein milieu, le prolongement y fera une branche, et le reste du parcours ne bouge pas.</string>
     <string name="extend_hint_from_point">Touchez maintenant la carte point après point le long du chemin à ajouter : le premier part du rond. « Tout effacer » sans rien de dessiné permet de choisir un autre point.</string>
     <string name="action_search_place">Rechercher un lieu</string>
     <string name="action_map_tools_show">Afficher les outils de la carte</string>

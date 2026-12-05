@@ -1420,10 +1420,60 @@ class TrackRepository private constructor(private val database: AppDatabase) {
     // Prolongement dessiné à la main
     // ------------------------------------------------------------------
 
+    /** Le premier et le dernier point du tronçon qui contient le point [pointId]. */
+    private suspend fun segmentEnds(trackId: Long, pointId: Long): Pair<TrackPoint, TrackPoint>? {
+        val first = trackDao.getSegmentOpening(trackId, pointId) ?: trackDao.getFirstPoint(trackId) ?: return null
+        val last = trackDao.getNextBreakId(trackId, pointId)?.let { trackDao.getPointBefore(trackId, it) }
+            ?: trackDao.getLastPoint(trackId) ?: return null
+        return first to last
+    }
+
+    /**
+     * Le point d'où prolonger [trackId], choisi d'un appui en ([lat], [lon]) : la borne de
+     * [findPortionBound], rabattue sur le bout de son tronçon quand l'appui tombe à moins
+     * de [radiusMeters] de ce bout — la tolérance d'un appui sur le tracé.
+     *
+     * Sans ce rabattement, viser le bout d'un tracé au doigt tombait le plus souvent un
+     * peu avant lui, sur le dernier segment : le point choisi n'était plus un bout, et le
+     * prolongement devenait une branche, ressortie dans Google Earth en multi-géométrie
+     * (rapporté par le père de l'auteur : « l'outil prolonger ne prolonge pas mais crée
+     * une nouvelle portion »).
+     */
+    suspend fun findExtendAnchor(
+        trackId: Long,
+        lowId: Long?,
+        highId: Long?,
+        lat: Double,
+        lon: Double,
+        radiusMeters: Double
+    ): com.example.util.PortionBound? {
+        com.example.util.DebugLog.d("Base", "findExtendAnchor(trackId=$trackId, lat=$lat, lon=$lon, radiusMeters=$radiusMeters)")
+        val bound = findPortionBound(trackId, lowId, highId, lat, lon, radiusMeters) ?: return null
+        val (first, last) = segmentEnds(trackId, bound.beforeId) ?: return bound
+        if (bound.isVertex && (bound.point.id == first.id || bound.point.id == last.id)) return bound
+        val distance = FloatArray(1)
+        fun metersTo(point: TrackPoint): Double {
+            android.location.Location.distanceBetween(lat, lon, point.latitude, point.longitude, distance)
+            return distance[0].toDouble()
+        }
+        val toLast = metersTo(last)
+        val toFirst = metersTo(first)
+        return when {
+            toLast <= radiusMeters && toLast <= toFirst -> com.example.util.PortionBound.at(last)
+            toFirst <= radiusMeters -> com.example.util.PortionBound.at(first)
+            else -> bound
+        }.also { if (it !== bound) com.example.util.DebugLog.d("Base", "findExtendAnchor : rabattu sur le bout du tronçon, point #${it.point.id}") }
+    }
+
     /**
      * Prolonge [sourceTrackId] depuis un point choisi sur le tracé, même en plein milieu
-     * — demandé par le père de l'auteur. Posé sur le premier ou le dernier point, c'est
-     * un prolongement ordinaire ([extendTrack]).
+     * — demandé par le père de l'auteur.
+     *
+     * Posé sur le premier ou le dernier point d'un **tronçon** — un tracé d'un fichier
+     * Google Earth, ou ce qui sépare deux pauses —, c'est ce tronçon qui s'allonge, à sa
+     * place dans le parcours ([extendTrack]). Seuls les bouts du parcours entier
+     * comptaient jusque-là : prolonger « Belgique » au milieu d'un fichier « Mes traces »
+     * faisait une branche, ressortie en second tracé « Belgique » au bout du fichier.
      *
      * Ailleurs, le tracé dessiné est une **branche** : un tronçon neuf, ajouté à la fin du
      * parcours, qui part du point choisi (recopié, rupture comprise : aucun trait ne le
@@ -1438,11 +1488,14 @@ class TrackRepository private constructor(private val database: AppDatabase) {
         deleteSource: Boolean
     ): Long {
         com.example.util.DebugLog.d("Base", "extendFromPoint(sourceTrackId=$sourceTrackId, from=$from, taps=${taps.size} éléments, newName=$newName, deleteSource=$deleteSource)")
-        val first = trackDao.getFirstPoint(sourceTrackId)
         val last = trackDao.getLastPoint(sourceTrackId)
             ?: throw UserFacingStateException(R.string.err_extend_empty_track)
-        if (from.isVertex && from.point.id == last.id) return extendTrack(sourceTrackId, taps, true, newName, deleteSource)
-        if (from.isVertex && from.point.id == first?.id) return extendTrack(sourceTrackId, taps, false, newName, deleteSource)
+        if (from.isVertex) {
+            val (segmentFirst, segmentLast) = segmentEnds(sourceTrackId, from.point.id)
+                ?: throw UserFacingStateException(R.string.err_extend_empty_track)
+            if (from.point.id == segmentLast.id) return extendTrack(sourceTrackId, taps, true, newName, deleteSource, anchorId = segmentLast.id)
+            if (from.point.id == segmentFirst.id) return extendTrack(sourceTrackId, taps, false, newName, deleteSource, anchorId = segmentFirst.id)
+        }
         val source = trackDao.getTrackById(sourceTrackId)
             ?: throw UserFacingArgumentException(R.string.err_track_not_found)
         if (isBeingRecorded(source)) {
@@ -1512,46 +1565,64 @@ class TrackRepository private constructor(private val database: AppDatabase) {
     /**
      * Crée une copie de [sourceTrackId] prolongée par un tracé dessiné sur la carte :
      * [taps] (latitude, longitude), à partir de son dernier point avec [atEnd], de son
-     * premier sinon. Les points du prolongement viennent de [TrackExtender], à
-     * l'allure moyenne du parcours.
+     * premier sinon — ou, avec [anchorId], du bout d'un tronçon : son dernier point avec
+     * [atEnd], son premier sinon. Les points du prolongement viennent de
+     * [TrackExtender], à l'allure moyenne du parcours.
      *
-     * Le prolongement est raccordé sans rupture : c'est tout son intérêt. Prolongé par
-     * le début, l'ancien premier point — qui ouvrait le tracé, donc portait la marque
-     * de rupture — la perd, sans quoi le trait s'interromprait au raccord.
+     * Le prolongement est raccordé sans rupture, **à sa place dans le parcours** : juste
+     * après le bout prolongé, ou juste avant. C'est ce qui fait ressortir dans Google
+     * Earth le même tracé, plus long — et non un second tracé du même nom au bout du
+     * fichier. Prolongé par le début, l'ancien premier point du tronçon — qui l'ouvrait,
+     * donc portait la marque de rupture — la passe au premier point ajouté, sans quoi le
+     * trait s'interromprait au raccord.
+     *
+     * Au milieu du parcours, les heures du prolongement sont **resserrées** dans le
+     * temps qui sépare le bout prolongé du tronçon voisin, s'il le faut : le temps ne
+     * recule jamais d'un point au suivant (un GPX exporté le veut, et le nettoyage juge
+     * chaque point sur les secondes qui l'entourent). Les vitesses portées par les points,
+     * qui font les statistiques, restent celles de l'allure choisie.
      *
      * Même écriture que le découpage : une lecture page par page pour les statistiques,
      * puis une transaction unique où SQLite recopie les points d'origine
-     * (`copyPointRangeInto`, invariant 5) à côté des points fabriqués. Le parcours
-     * d'origine n'est supprimé que si [deleteSource] le demande.
+     * (`copyPointRangeInto`, invariant 5) de part et d'autre des points fabriqués. Le
+     * parcours d'origine n'est supprimé que si [deleteSource] le demande.
      */
     suspend fun extendTrack(
         sourceTrackId: Long,
         taps: List<Pair<Double, Double>>,
         atEnd: Boolean,
         newName: String,
-        deleteSource: Boolean
+        deleteSource: Boolean,
+        anchorId: Long? = null
     ): Long {
-        com.example.util.DebugLog.d("Base", "extendTrack(sourceTrackId=$sourceTrackId, taps=${taps.size} éléments, atEnd=$atEnd, newName=$newName, deleteSource=$deleteSource)")
+        com.example.util.DebugLog.d("Base", "extendTrack(sourceTrackId=$sourceTrackId, taps=${taps.size} éléments, atEnd=$atEnd, newName=$newName, deleteSource=$deleteSource, anchorId=$anchorId)")
         val source = trackDao.getTrackById(sourceTrackId)
             ?: throw UserFacingArgumentException(R.string.err_track_not_found)
         if (isBeingRecorded(source)) {
             throw UserFacingArgumentException(R.string.err_track_is_recording)
         }
         if (taps.isEmpty()) throw UserFacingArgumentException(R.string.err_extend_empty)
-        val anchor = getEndPoint(sourceTrackId, atEnd)
+        val anchor = (if (anchorId != null) trackDao.getPointsPage(sourceTrackId, anchorId - 1, 1).firstOrNull()?.takeIf { it.id == anchorId }
+            else getEndPoint(sourceTrackId, atEnd))
             ?: throw UserFacingStateException(R.string.err_extend_empty_track)
-        val added = TrackExtender.build(
+        // Le point d'à côté, de l'autre côté du raccord : le tronçon suivant (ou
+        // précédent), null au bout du parcours.
+        val neighbour = if (atEnd) trackDao.getPointsPage(sourceTrackId, anchor.id, 1).firstOrNull()
+            else trackDao.getPointBefore(sourceTrackId, anchor.id)
+        val built = TrackExtender.build(
             anchor = anchor,
             taps = taps,
             speedMps = TrackExtender.speedFor(source.avgSpeed),
             forward = atEnd,
             trackId = 0L
         )
+        val added = fitBetween(built, anchor, neighbour, atEnd)
+            // Prolongé par le début, le premier point ajouté ouvre le tronçon à la place
+            // de l'ancien premier point.
+            .mapIndexed { i, point -> if (!atEnd && i == 0) point.copy(isDiscontinuous = anchor.isDiscontinuous) else point }
 
         val progress = beginOperation(sourceTrackId)
         val stats = TrackStatsAccumulator()
-        if (!atEnd) added.forEach(stats::add)
-        var first = true
         var afterId = 0L
         while (true) {
             val page = trackDao.getPointsPage(sourceTrackId, afterId, splitScanPageSize)
@@ -1559,14 +1630,18 @@ class TrackRepository private constructor(private val database: AppDatabase) {
             afterId = page.last().id
             progress.read(page.size)
             for (point in page) {
-                stats.add(if (first && !atEnd) point.copy(isDiscontinuous = false) else point)
-                first = false
+                if (point.id == anchor.id && !atEnd) {
+                    added.forEach(stats::add)
+                    stats.add(point.copy(isDiscontinuous = false))
+                } else {
+                    stats.add(point)
+                }
+                if (point.id == anchor.id && atEnd) added.forEach(stats::add)
             }
         }
-        if (atEnd) added.forEach(stats::add)
         val result = stats.result()
-        val startTime = if (atEnd) source.startTime else added.first().timestamp
-        val endTime = if (atEnd) added.last().timestamp else maxOf(source.endTime, source.startTime)
+        val startTime = minOf(source.startTime, added.first().timestamp)
+        val endTime = maxOf(source.endTime, source.startTime, added.last().timestamp)
 
         return database.withTransaction {
             val newTrackId = trackDao.insertTrack(
@@ -1593,12 +1668,14 @@ class TrackRepository private constructor(private val database: AppDatabase) {
             )
             val fabricated = added.map { it.copy(trackId = newTrackId) }
             if (atEnd) {
-                copyPointRangeChunked(progress, newTrackId, sourceTrackId, 0L, Long.MAX_VALUE)
+                copyPointRangeChunked(progress, newTrackId, sourceTrackId, 0L, anchor.id + 1)
                 trackDao.insertTrackPoints(fabricated)
+                copyPointRangeChunked(progress, newTrackId, sourceTrackId, anchor.id + 1, Long.MAX_VALUE)
             } else {
+                copyPointRangeChunked(progress, newTrackId, sourceTrackId, 0L, anchor.id)
                 trackDao.insertTrackPoints(fabricated)
                 val lastAddedId = trackDao.getMaxPointId(newTrackId) ?: 0L
-                copyPointRangeChunked(progress, newTrackId, sourceTrackId, 0L, Long.MAX_VALUE)
+                copyPointRangeChunked(progress, newTrackId, sourceTrackId, anchor.id, Long.MAX_VALUE)
                 trackDao.clearFirstPointAfterDiscontinuity(newTrackId, lastAddedId)
             }
             trackDao.clearFirstPointDiscontinuity(newTrackId)
@@ -1608,6 +1685,27 @@ class TrackRepository private constructor(private val database: AppDatabase) {
             }
             invalidatePointCaches(sourceTrackId)
             newTrackId
+        }
+    }
+
+    /**
+     * Les heures de [points], prolongement de [anchor], resserrées s'il le faut pour tenir
+     * avant [neighbour] (après lui si l'on prolonge par le début, [forward] faux) : le
+     * temps ne doit jamais reculer d'un point au suivant. Inchangées au bout du parcours,
+     * ou quand le voisin n'est pas dans l'ordre attendu.
+     */
+    private fun fitBetween(points: List<TrackPoint>, anchor: TrackPoint, neighbour: TrackPoint?, forward: Boolean): List<TrackPoint> {
+        if (neighbour == null || points.isEmpty()) return points
+        val room = if (forward) neighbour.timestamp - anchor.timestamp else anchor.timestamp - neighbour.timestamp
+        if (room <= 1L) return points
+        val needed = if (forward) points.last().timestamp - anchor.timestamp else anchor.timestamp - points.first().timestamp
+        if (needed < room) return points
+        // Strictement entre le bout et son voisin.
+        val scale = (room - 1).toDouble() / needed
+        return points.map { point ->
+            val offset = kotlin.math.abs(point.timestamp - anchor.timestamp)
+            val squeezed = (offset * scale).toLong().coerceAtLeast(1L)
+            point.copy(timestamp = if (forward) anchor.timestamp + squeezed else anchor.timestamp - squeezed)
         }
     }
 
