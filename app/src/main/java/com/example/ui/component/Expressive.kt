@@ -63,6 +63,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.sin
 
 // Briques d'interface partagées par les écrans de la refonte : formes « cookie » et
 // « soleil » de Material 3 Expressive, dialogues, feuilles, interrupteur à coche,
@@ -156,6 +158,72 @@ fun ShapeBadge(
         Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(iconSize))
     }
 }
+
+/**
+ * Motif décoratif d'une carte : une grande forme pâle, à moitié sortie par un coin (carte
+ * de la version installée dans « Nouveautés », dédicace d'« À propos »). Il tourne
+ * lentement sur lui-même et respire, à la demande de l'auteur (« j'aimerais qu'ils
+ * soient animés, et ce dans toute l'app ») : tout motif de ce genre passe par ici.
+ *
+ * Les valeurs animées ne sont lues que dans `graphicsLayer`, au dessin : rien n'est
+ * recomposé ni remis en page à chaque image, seule la couche bouge. Elle ne rogne rien
+ * (`clip` faux par défaut) : c'est la carte qui rogne, comme avant. La transparence est
+ * portée par [color] et non par un `alpha` de couche, qui ferait composer le motif dans
+ * un tampon hors écran à chaque image.
+ *
+ * C'est une horloge d'animation permanente, mais seulement tant que le motif est à
+ * l'écran : Compose la suspend quand l'application passe en arrière-plan, et ces pages
+ * s'ouvrent peu. Animations coupées dans les réglages d'Android : le motif reste
+ * immobile. À l'instant zéro, angle nul et taille exacte : immobile (captures comprises),
+ * il est celui de la maquette.
+ *
+ * Deux motifs d'une même carte prennent des sens et des durées différents ([clockwise],
+ * [turnMillis], [breathMillis]), pour ne pas bouger d'un même bloc. Le souffle ne doit
+ * pas tomber sur un multiple du passage d'un lobe (un huitième de tour pour le cookie,
+ * un douzième pour le soleil) : le mouvement se répéterait à l'identique, mécanique.
+ */
+@Composable
+fun AnimatedMotif(
+    shape: Shape,
+    color: Color,
+    modifier: Modifier = Modifier,
+    clockwise: Boolean = true,
+    turnMillis: Int = 24_000,
+    breathMillis: Int = 6_700
+) {
+    val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "motif")
+    val turn = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = if (clockwise) 360f else -360f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            tween(turnMillis, easing = androidx.compose.animation.core.LinearEasing)
+        ),
+        label = "motif_tour"
+    )
+    // Phase du souffle, de 0 à 1 ; la taille en suit le sinus, donc part de la taille
+    // exacte et ralentit d'elle-même aux extrêmes, sans à-coup au bouclage.
+    val breath = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+            tween(breathMillis, easing = androidx.compose.animation.core.LinearEasing)
+        ),
+        label = "motif_souffle"
+    )
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                rotationZ = turn.value
+                val scale = 1f + MOTIF_BREATH * sin(2f * PI.toFloat() * breath.value)
+                scaleX = scale
+                scaleY = scale
+            }
+            .background(color, shape)
+    )
+}
+
+/** Amplitude du souffle d'un motif décoratif : sa taille varie de ±7 %. */
+private const val MOTIF_BREATH = 0.07f
 
 /**
  * Tuile colorée d'un parcours : l'icône d'itinéraire, en blanc sur la couleur du

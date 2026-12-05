@@ -79,6 +79,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
+import com.example.ui.component.AnimatedMotif
 import com.example.ui.component.CookieShape
 import com.example.ui.component.aboveDock
 import com.example.ui.component.LocalAppMessenger
@@ -1266,15 +1267,14 @@ private fun InstalledReleaseCard(release: Release) {
             .clip(RoundedCornerShape(36.dp))
             .background(colors.primaryContainer)
     ) {
-        // Cookie décoratif dans le coin, comme sur la maquette.
-        Box(
+        // Cookie décoratif dans le coin, comme sur la maquette ; il tourne et respire.
+        AnimatedMotif(
+            shape = CookieShape,
+            color = colors.primary.copy(alpha = 0.18f),
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .offset(x = 30.dp, y = (-30).dp)
                 .size(120.dp)
-                .alpha(0.18f)
-                .clip(CookieShape)
-                .background(colors.primary)
         )
         Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 22.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1381,23 +1381,25 @@ private fun AboutPage(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 .clip(RoundedCornerShape(40.dp))
                 .background(colors.tertiaryContainer)
         ) {
-            Box(
+            // Les deux motifs tournent en sens contraires, à des rythmes différents.
+            AnimatedMotif(
+                shape = SunShape,
+                color = colors.tertiary.copy(alpha = 0.14f),
+                clockwise = false,
+                turnMillis = 32_000,
+                breathMillis = 7_500,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .offset(x = (-40).dp, y = 50.dp)
                     .size(150.dp)
-                    .alpha(0.14f)
-                    .clip(SunShape)
-                    .background(colors.tertiary)
             )
-            Box(
+            AnimatedMotif(
+                shape = CookieShape,
+                color = colors.tertiary.copy(alpha = 0.14f),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .offset(x = 30.dp, y = (-40).dp)
                     .size(110.dp)
-                    .alpha(0.14f)
-                    .clip(CookieShape)
-                    .background(colors.tertiary)
             )
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,

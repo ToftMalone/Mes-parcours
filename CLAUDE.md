@@ -1017,7 +1017,22 @@ changeait d'un coup :
 - Petites : coche de sélection qui « éclot » (ressort), bouton « Corbeille » qui se
   déplie et dont l'icône secoue à chaque parcours qui y entre, halo qui pulse autour
   de la pastille d'enregistrement du dock (seulement pendant un enregistrement vu d'un
-  autre onglet : c'est la seule horloge d'animation permanente ajoutée).
+  autre onglet).
+- **Motifs décoratifs des cartes** (`AnimatedMotif`, `Expressive.kt`), demandés par
+  l'auteur « dans toute l'app » : les grandes formes pâles des coins de carte (version
+  installée dans « Nouveautés », dédicace d'« À propos ») tournent lentement et
+  respirent (±7 %), deux motifs d'une même carte en sens contraires et à des rythmes
+  différents. Valeurs lues dans `graphicsLayer` (ni recomposition ni mise en page à
+  chaque image), transparence portée par la couleur (un `alpha` de couche composerait
+  hors écran), immobiles et identiques à la maquette à l'instant zéro, donc sur les
+  captures. **Tout nouveau motif de ce genre passe par lui.** Pour regarder le
+  mouvement : horloge des tests arrêtée **avant** que la page ne compose le motif (avec
+  l'horloge automatique, les tests coupent les animations infinies), puis une image
+  par seconde ; à 3 s d'écart, le cookie a tourné d'un lobe pile et paraît immobile.
+
+Avec le halo du dock, ces motifs sont les seules horloges d'animation permanentes
+ajoutées, et seulement tant qu'ils sont à l'écran (Compose les suspend en
+arrière-plan).
 
 **Écarts volontaires à la maquette**, pour ne rien promettre que l'application ne
 fait pas :
