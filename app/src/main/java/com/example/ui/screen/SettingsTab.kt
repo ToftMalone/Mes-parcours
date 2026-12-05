@@ -950,6 +950,11 @@ private class Release(val version: String, val date: String?, val changes: List<
  */
 private val RELEASES = listOf(
     Release(
+        version = "2.5.1",
+        date = "2026-12-05",
+        changes = listOf(R.string.rel_2_5_1_a, R.string.rel_2_5_1_b, R.string.rel_2_5_1_c, R.string.rel_2_5_1_d, R.string.rel_2_5_1_e)
+    ),
+    Release(
         version = "2.5",
         date = "2026-12-03",
         changes = listOf(R.string.rel_2_5_a, R.string.rel_2_5_b, R.string.rel_2_5_c)
