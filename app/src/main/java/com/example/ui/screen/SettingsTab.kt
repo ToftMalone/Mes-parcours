@@ -664,7 +664,15 @@ private fun MapOrientationItem() {
     GroupItem(modifier = Modifier.testTag("map_orientation_card")) {
         Text(stringResource(R.string.map_orientation), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 12.dp)) {
-            listOf("2d" to "2D", "3d" to "3D", "auto" to stringResource(R.string.map_mode_auto)).forEach { (value, label) ->
+            // « 2D » et « 3D » sont devenus « Nord » et « Direction », à la demande de
+            // l'auteur : la carte ne passe jamais en relief, elle tourne ou non. Les
+            // valeurs enregistrées gardent leurs anciens noms : les changer obligerait à
+            // reprendre le réglage de chaque téléphone.
+            listOf(
+                "2d" to stringResource(R.string.map_mode_2d),
+                "3d" to stringResource(R.string.map_mode_3d),
+                "auto" to stringResource(R.string.map_mode_auto)
+            ).forEach { (value, label) ->
                 OrientationSegment(
                     label = label,
                     selected = mapMode == value,

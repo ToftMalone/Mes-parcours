@@ -1885,6 +1885,12 @@ compilations et deux diagnostics faux.**
 
 ### Le mode 3D pivotait sans arrêt : corrigé en 0.11.6
 
+**Les modes « 2D » et « 3D » s'appellent « Nord » et « Direction »** depuis l'après-2.5.1,
+à la demande de l'auteur : la carte ne passe jamais en relief, elle tourne ou non. Seuls
+les libellés ont changé (`map_mode_2d`, `map_mode_3d`) : les valeurs de `pref_map_mode`
+(`2d`, `3d`, `auto`) restent, pour que chaque téléphone garde son réglage. Ne pas les
+renommer sans reprise.
+
 Mesuré sur une vidéo d'un trajet réel : la carte basculait d'environ 100°, revenait,
 et recommençait deux à trois fois par seconde — trente-quatre changements de sens en
 quatorze secondes.

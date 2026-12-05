@@ -353,10 +353,12 @@
     <string name="map_style_satellite_sub">Google, avec noms de rues</string>
     <string name="map_thumb_street">Rue des Pins</string>
     <string name="map_orientation">Orientation</string>
+    <string name="map_mode_2d">Nord</string>
+    <string name="map_mode_3d">Direction</string>
     <string name="map_mode_auto">Automatique</string>
-    <string name="map_mode_3d_hint">La carte pivote dans votre sens de déplacement.</string>
-    <string name="map_mode_auto_hint">3D pendant l\'enregistrement, 2D le reste du temps.</string>
-    <string name="map_mode_2d_hint">Nord toujours en haut.</string>
+    <string name="map_mode_3d_hint">La carte tourne avec vous : votre direction reste toujours en haut.</string>
+    <string name="map_mode_auto_hint">Direction pendant un enregistrement, nord le reste du temps.</string>
+    <string name="map_mode_2d_hint">Le nord reste toujours en haut de la carte.</string>
     <string name="solar_polar_day">soleil de minuit, toujours clair</string>
     <string name="solar_polar_night">nuit polaire, toujours sombre</string>
     <string name="solar_light_from">clair dès %1$s</string>
