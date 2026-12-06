@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Écran de démarrage d'Android 12 et plus : l'icône de l'application qui s'anime
+      (splash_icone_animee), sur le fond de l'application. Le fond de l'icône est l'ardoise
+      de l'icône actuelle : le système en fait un cercle de 160 dp, comme sur le bureau.
+      Avant Android 12, ces attributs n'existent pas : rien ne change (values/themes.xml).
+      La sortie (l'icône finit son animation, puis l'écran s'efface) est dans MainActivity.
+    -->
+    <style name="Theme.MyApplication" parent="android:Theme.DeviceDefault.NoActionBar">
+        <!-- Fond clair de l'application (LightSurface). -->
+        <item name="android:windowSplashScreenBackground">#F5FBF5</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_icone_animee</item>
+        <item name="android:windowSplashScreenAnimationDuration">1000</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#0F172A</item>
+    </style>
+</resources>

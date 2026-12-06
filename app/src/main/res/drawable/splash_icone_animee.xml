@@ -1,0 +1,229 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Icône animée de l'écran de démarrage (Android 12 et plus), demandée par l'auteur « en
+  gardant l'icône actuelle » : ce sont ses tracés exacts (ic_launcher_background et
+  ic_launcher_foreground), dans le même repère de 108. Le tracé rouge se dessine du
+  départ au point de position, le point de départ apparaît, le point bleu surgit et
+  lance une onde qui s'efface. La dernière image est l'icône telle quelle.
+
+  L'état de départ est celui du dessin ci-dessous (tracé à 0, points à l'échelle 0) :
+  avant que l'animation ne démarre, le système montre la carte vide.
+
+  Android pose ce dessin sur 240 dp et n'en garde qu'un cercle de 160 dp (fond d'icône
+  donné par windowSplashScreenIconBackgroundColor) : soit un rayon de 36 autour du
+  centre du repère, exactement la zone visible d'une icône adaptative. Durée totale :
+  1 000 ms, le plafond du système (windowSplashScreenAnimationDuration).
+-->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt">
+    <aapt:attr name="android:drawable">
+        <vector
+            android:width="240dp"
+            android:height="240dp"
+            android:viewportWidth="108"
+            android:viewportHeight="108">
+
+            <!-- Fond de carte de l'icône. -->
+            <path
+                android:fillColor="#0F172A"
+                android:pathData="M0,0h108v108h-108z" />
+            <path
+                android:fillColor="#00000000"
+                android:pathData="M0,27H108 M0,54H108 M0,81H108 M27,0V108 M54,0V108 M81,0V108"
+                android:strokeWidth="0.8"
+                android:strokeColor="#1E293B" />
+            <path
+                android:fillColor="#00000000"
+                android:pathData="M0,38 Q30,42 54,25 T108,18"
+                android:strokeWidth="1.2"
+                android:strokeColor="#1E293B" />
+            <path
+                android:fillColor="#00000000"
+                android:pathData="M18,108 Q35,70 70,54 T92,0"
+                android:strokeWidth="1.2"
+                android:strokeColor="#1E293B" />
+
+            <!-- Le tracé rouge, et sa lueur : se dessinent. -->
+            <path
+                android:name="lueur"
+                android:fillColor="#00000000"
+                android:pathData="M 28 80 C 32 66, 42 66, 46 54 C 50 42, 58 48, 68 38"
+                android:strokeAlpha="0.25"
+                android:strokeColor="#EF4444"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round"
+                android:strokeWidth="9"
+                android:trimPathEnd="0" />
+            <path
+                android:name="trace"
+                android:fillColor="#00000000"
+                android:pathData="M 28 80 C 32 66, 42 66, 46 54 C 50 42, 58 48, 68 38"
+                android:strokeColor="#EF4444"
+                android:strokeLineCap="round"
+                android:strokeLineJoin="round"
+                android:strokeWidth="5"
+                android:trimPathEnd="0" />
+
+            <!-- Le point de départ : apparaît. -->
+            <group
+                android:name="depart"
+                android:pivotX="28"
+                android:pivotY="80"
+                android:scaleX="0"
+                android:scaleY="0">
+                <path
+                    android:fillColor="#FFFFFF"
+                    android:pathData="M 28 80 m -4,0 a 4,4 0 1,1 8,0 a 4,4 0 1,1 -8,0" />
+                <path
+                    android:fillColor="#EF4444"
+                    android:pathData="M 28 80 m -2,0 a 2,2 0 1,1 4,0 a 2,2 0 1,1 -4,0" />
+            </group>
+
+            <!-- L'onde lancée par le point de position : s'élargit et s'efface. -->
+            <group
+                android:name="onde"
+                android:pivotX="68"
+                android:pivotY="38"
+                android:scaleX="0"
+                android:scaleY="0">
+                <path
+                    android:name="onde_cercle"
+                    android:fillColor="#00000000"
+                    android:pathData="M 68 38 m -16,0 a 16,16 0 1,1 32,0 a 16,16 0 1,1 -32,0"
+                    android:strokeAlpha="0"
+                    android:strokeColor="#3B82F6"
+                    android:strokeWidth="1.6" />
+            </group>
+
+            <!-- Le point bleu de position et son halo : surgissent. -->
+            <group
+                android:name="position"
+                android:pivotX="68"
+                android:pivotY="38"
+                android:scaleX="0"
+                android:scaleY="0">
+                <path
+                    android:fillAlpha="0.22"
+                    android:fillColor="#3B82F6"
+                    android:pathData="M 68 38 m -16,0 a 16,16 0 1,1 32,0 a 16,16 0 1,1 -32,0" />
+                <path
+                    android:fillAlpha="0.35"
+                    android:fillColor="#3B82F6"
+                    android:pathData="M 68 38 m -11,0 a 11,11 0 1,1 22,0 a 11,11 0 1,1 -22,0" />
+                <path
+                    android:fillColor="#FFFFFF"
+                    android:pathData="M 68 38 m -7,0 a 7,7 0 1,1 14,0 a 7,7 0 1,1 -14,0" />
+                <path
+                    android:fillColor="#2563EB"
+                    android:pathData="M 68 38 m -5.5,0 a 5.5,5.5 0 1,1 11,0 a 5.5,5.5 0 1,1 -11,0" />
+                <path
+                    android:fillColor="#93C5FD"
+                    android:pathData="M 68 38 m -2,0 a 2,2 0 1,1 4,0 a 2,2 0 1,1 -4,0" />
+            </group>
+        </vector>
+    </aapt:attr>
+
+    <!-- 0 à 260 ms : le point de départ apparaît, avec un léger dépassement. -->
+    <target android:name="depart">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="260"
+                    android:interpolator="@android:anim/overshoot_interpolator"
+                    android:propertyName="scaleX"
+                    android:valueFrom="0"
+                    android:valueTo="1" />
+                <objectAnimator
+                    android:duration="260"
+                    android:interpolator="@android:anim/overshoot_interpolator"
+                    android:propertyName="scaleY"
+                    android:valueFrom="0"
+                    android:valueTo="1" />
+            </set>
+        </aapt:attr>
+    </target>
+
+    <!-- 80 à 730 ms : le tracé se dessine du départ vers le point de position. -->
+    <target android:name="lueur">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="650"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="trimPathEnd"
+                android:startOffset="80"
+                android:valueFrom="0"
+                android:valueTo="1" />
+        </aapt:attr>
+    </target>
+    <target android:name="trace">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="650"
+                android:interpolator="@android:interpolator/fast_out_slow_in"
+                android:propertyName="trimPathEnd"
+                android:startOffset="80"
+                android:valueFrom="0"
+                android:valueTo="1" />
+        </aapt:attr>
+    </target>
+
+    <!-- 560 à 880 ms : le point bleu surgit quand le tracé l'atteint. -->
+    <target android:name="position">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="320"
+                    android:interpolator="@android:anim/overshoot_interpolator"
+                    android:propertyName="scaleX"
+                    android:startOffset="560"
+                    android:valueFrom="0"
+                    android:valueTo="1" />
+                <objectAnimator
+                    android:duration="320"
+                    android:interpolator="@android:anim/overshoot_interpolator"
+                    android:propertyName="scaleY"
+                    android:startOffset="560"
+                    android:valueFrom="0"
+                    android:valueTo="1" />
+            </set>
+        </aapt:attr>
+    </target>
+
+    <!--
+      600 à 1 000 ms : l'onde naît sous le point, s'élargit et s'efface. Elle part de
+      l'échelle 0, invisible, et non d'un petit cercle : au lancement, Android pose d'un
+      coup la valeur de départ de chaque animation, délai compris ; un cercle de départ
+      (opacité 0,9) restait affiché dès la première image, 600 ms avant son tour.
+    -->
+    <target android:name="onde">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator
+                    android:duration="400"
+                    android:interpolator="@android:interpolator/decelerate_cubic"
+                    android:propertyName="scaleX"
+                    android:startOffset="600"
+                    android:valueFrom="0"
+                    android:valueTo="1.6" />
+                <objectAnimator
+                    android:duration="400"
+                    android:interpolator="@android:interpolator/decelerate_cubic"
+                    android:propertyName="scaleY"
+                    android:startOffset="600"
+                    android:valueFrom="0"
+                    android:valueTo="1.6" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="onde_cercle">
+        <aapt:attr name="android:animation">
+            <objectAnimator
+                android:duration="400"
+                android:interpolator="@android:interpolator/decelerate_cubic"
+                android:propertyName="strokeAlpha"
+                android:startOffset="600"
+                android:valueFrom="0.9"
+                android:valueTo="0" />
+        </aapt:attr>
+    </target>
+</animated-vector>

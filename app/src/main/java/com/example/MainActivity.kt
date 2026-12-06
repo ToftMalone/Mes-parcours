@@ -86,6 +86,13 @@ class MainActivity : ComponentActivity() {
         val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
         FormatUtils.isMetric = prefs.getBoolean("pref_is_metric", true)
 
+        // Écran de démarrage animé (Android 12 et plus, voir values-v31/themes.xml) :
+        // l'icône finit son animation, puis l'écran s'efface sur l'application.
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            runCatching { splashScreen.setOnExitAnimationListener { leaveSplashScreen(it, window.decorView) } }
+                .onFailure { DebugLog.w("Démarrage", "Sortie de l'écran de démarrage non réglée", it) }
+        }
+
         enableEdgeToEdge()
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent {
@@ -99,3 +106,68 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
+
+/**
+ * Sortie de l'écran de démarrage (Android 12 et plus), demandée par l'auteur : l'icône
+ * animée va au bout de son animation — l'application est souvent prête avant, et le
+ * système la coupait net —, puis l'icône grossit un peu pendant que l'écran s'efface.
+ * Dès qu'on écoute sa sortie, le système ne retire plus l'écran de lui-même :
+ * `remove()` est garanti, même en cas d'erreur, et l'attente est plafonnée.
+ * `iconAnimationStart` vient d'`Instant.now()` côté système : même horloge que
+ * `System.currentTimeMillis()`. [host] porte l'attente (une vue attachée à la fenêtre).
+ * `SplashScreenTest` verrouille.
+ */
+@androidx.annotation.RequiresApi(android.os.Build.VERSION_CODES.S)
+internal fun leaveSplashScreen(splash: android.window.SplashScreenView, host: android.view.View) {
+    val start = splash.iconAnimationStart
+    val duration = splash.iconAnimationDuration
+    val remaining = if (start != null && duration != null) {
+        (start.toEpochMilli() + duration.toMillis() - System.currentTimeMillis()).coerceIn(0L, SPLASH_MAX_WAIT_MS)
+    } else 0L
+    DebugLog.i("Démarrage", "Écran de démarrage : sortie dans $remaining ms")
+    val icon = splash.iconView
+    val exit = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+        this.duration = SPLASH_EXIT_MS
+        interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+        addUpdateListener { anim ->
+            val f = anim.animatedValue as Float
+            runCatching {
+                // Par View.setAlpha, jamais par animate(), qui la contourne : c'est là que
+                // SplashScreenView transmet l'opacité à l'icône animée, une SurfaceView (une
+                // surface ne suit pas d'elle-même l'opacité de ses parents)…
+                splash.alpha = 1f - f
+                // … mais en la multipliant à chaque appel (opacité de l'icône × la nouvelle,
+                // lu dans le code d'Android 14) : l'icône s'effacerait bien avant le fond. On
+                // lui redonne la bonne. Une icône ordinaire, elle, suit l'opacité de l'écran
+                // sans qu'on y touche.
+                if (icon is android.view.SurfaceView) icon.alpha = 1f - f
+                icon?.scaleX = 1f + SPLASH_ICON_GROWTH * f
+                icon?.scaleY = 1f + SPLASH_ICON_GROWTH * f
+            }.onFailure {
+                DebugLog.w("Démarrage", "Sortie animée de l'écran de démarrage interrompue", it)
+                anim.cancel()
+            }
+        }
+        // Appelé aussi après une annulation.
+        addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                splash.remove()
+            }
+        })
+    }
+    host.postDelayed({
+        runCatching { exit.start() }.onFailure {
+            DebugLog.w("Démarrage", "Sortie animée de l'écran de démarrage impossible", it)
+            splash.remove()
+        }
+    }, remaining)
+}
+
+/** Attente maximale de la fin de l'animation de l'icône (1 000 ms, plus de la marge). */
+private const val SPLASH_MAX_WAIT_MS = 1_200L
+
+/** Durée de l'effacement de l'écran de démarrage. */
+internal const val SPLASH_EXIT_MS = 280L
+
+/** L'icône grossit de 15 % pendant que l'écran s'efface. */
+internal const val SPLASH_ICON_GROWTH = 0.15f

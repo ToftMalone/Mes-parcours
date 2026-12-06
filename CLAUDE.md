@@ -966,6 +966,9 @@ tiennent toujours :
 - `ui/component/PageTransitions.kt` — retour prédictif des pages empilées
   (`rememberPredictiveTransition`) et carte de l'historique qui s'ouvre en fiche
   (`trackContainer`), voir « Finitions » plus bas.
+- `res/drawable/splash_icone_animee.xml`, `res/values-v31/themes.xml`,
+  `res/values-night-v31/themes.xml` et `leaveSplashScreen` (`MainActivity.kt`) — l'écran de démarrage
+  animé d'Android 12 et plus, voir « Écran de démarrage animé » plus bas.
 - `ui/component/FloatingDock.kt` — le dock flottant, qui a remplacé la pilule de la
   refonte (`MainNavigationBar`, retirée) d'après un cahier des charges fourni par
   l'auteur : pilule de 64 dp à 28 dp au-dessus de la barre système, onglet actif élargi à 128 dp avec son libellé, écrasement au changement
@@ -1062,8 +1065,9 @@ ajoutées, et seulement tant qu'ils sont à l'écran (Compose les suspend en
 arrière-plan).
 
 **Finitions « que ça fasse vraiment quali »**, choisies par l'auteur parmi une liste
-(retours haptiques, profil d'altitude au doigt, récapitulatif de fin de sortie, cône de
-cap, icône d'application et écran de démarrage écartés ou remis à plus tard) :
+(retours haptiques, profil d'altitude au doigt, récapitulatif de fin de sortie et cône de
+cap écartés ou remis à plus tard ; une nouvelle icône d'application refusée ; l'écran de
+démarrage animé est venu juste après, avec l'icône actuelle, voir plus bas) :
 
 - **Boutons et cartes qui s'enfoncent à l'appui** (`pressScale`, `PressDepth`,
   `pressClickable`, `Expressive.kt`) : l'élément rétrécit tant qu'on appuie, puis revient
@@ -1130,6 +1134,54 @@ simule par `onBackPressedDispatcher.dispatchOnBackStarted` / `dispatchOnBackProg
 arrêtée. `MainScreen` entier tourne sous Robolectric une fois l'accueil marqué comme passé
 (`OnboardingPreferences.setCompleted`).
 
+**Écran de démarrage animé** (Android 12 et plus), demandé par l'auteur « en gardant
+l'icône actuelle » : **l'icône de l'application ne change pas**, refusé par l'auteur
+(« pour l'icône de l'application on la change pas »), ne pas la reproposer.
+
+- `splash_icone_animee` (vecteur animé, 240 dp, repère de 108) reprend **les tracés
+  exacts** de `ic_launcher_background` et `ic_launcher_foreground` : le tracé rouge se
+  dessine du départ au point de position (`trimPathEnd`, 80 à 730 ms), le point de départ
+  apparaît (0 à 260 ms), le point bleu surgit quand le tracé l'atteint (560 à 880 ms) et
+  lance une onde qui s'efface (600 à 1 000 ms). 1 000 ms en tout, le plafond du système.
+  **La dernière image est l'icône**, vérifiée au pixel près ; si l'icône change un jour,
+  ce fichier doit la suivre.
+- `values-v31/themes.xml` et `values-night-v31/themes.xml` : fond de l'application
+  (`LightSurface`, `DarkSurface`), fond d'icône à l'ardoise de l'icône (#0F172A), dont le
+  système fait un cercle de 160 dp — soit un rayon de 36 dans le repère de 108, la zone
+  visible d'une icône adaptative. En sombre, ce disque ressort peu sur le fond, comme
+  l'icône sur un fond d'écran sombre : gardé tel quel. Avant Android 12, ces attributs
+  n'existent pas et rien ne change (`values/themes.xml`).
+- **Au lancement, Android pose d'un coup la valeur de départ de chaque animation, délai
+  compris** (côté logiciel par `AnimatorSet`, côté `RenderThread` par la remise à zéro du
+  jeu d'animations natif). Toute valeur de départ doit donc être invisible ou égale au
+  dessin statique : l'onde partait d'un petit cercle à 0,9 d'opacité, affiché dès la
+  première image, 600 ms avant son tour ; elle part désormais de l'échelle 0.
+- **La sortie** (`leaveSplashScreen`, dans `MainActivity.kt`, branchée par
+  `setOnExitAnimationListener`) : l'application est souvent prête avant la fin de
+  l'animation, et le système coupait l'icône net. On attend sa fin (`iconAnimationStart`,
+  pris par `Instant.now()` côté système, + `iconAnimationDuration`, 1,2 s au plus), puis
+  l'icône grossit de 15 % pendant que l'écran s'efface sur l'application (280 ms). Une fois
+  cet écouteur posé, le système ne retire plus l'écran de lui-même : `remove()` est
+  garanti, même en cas d'erreur. Journal : « Démarrage » (« Écran de démarrage : sortie
+  dans n ms »).
+- **Effacer l'icône animée, piège lu dans le code d'Android 14** : transmise par le
+  système, elle est une `SurfaceView`, qui ne suit pas d'elle-même l'opacité de ses
+  parents. `SplashScreenView.setAlpha` la lui transmet, **en la multipliant à chaque
+  appel** (opacité de l'icône × la nouvelle) : l'icône s'effaçait bien avant le fond. Et
+  `animate()` contourne `setAlpha` : l'icône restait opaque jusqu'au bout. D'où un seul
+  `ValueAnimator` qui passe par `splash.alpha`, puis redonne à l'icône la même opacité.
+  `SplashScreenTest` verrouille les deux défauts (ses tests échouent sur l'ancien code),
+  avec une vraie `SplashScreenView` : Robolectric exécute le code d'Android.
+
+**Filmer une icône animée en test** : un `AnimatedVectorDrawable` dessiné dans un `Canvas`
+logiciel bascule sur l'animateur du fil principal. Poser
+`ShadowChoreographer.setPaused(true)` et `setFrameDelay(Duration.ofMillis(16))` avant
+`start()` : sans cela, Robolectric avance l'horloge d'image en image tout seul, et
+l'animation entière se joue pendant le premier `idleFor` (l'horloge passait de 115 à
+1 120 ms pour un pas de 16 ms). Puis **avancer par pas de 16 ms** : `idleFor` porte d'abord
+l'horloge au bout du pas, puis ne joue qu'une image, datée de la fin — un seul pas de
+450 ms ne donnait que la première image, et l'animation semblait figée.
+
 **Écarts volontaires à la maquette**, pour ne rien promettre que l'application ne
 fait pas :
 
@@ -1175,7 +1227,8 @@ GitHub, champ `date` de `Release`), prochaine bascule jour/nuit sous « Lever et
 coucher du soleil ». **Restent à faire** : aperçu des morceaux avant un découpage,
 date d'une mise à jour ignorée, pastille « Nouveau » sur un parcours importé, bouton
 Pause dans la notification, badge « SIMULATION » (la simulation GPS n'est pas exposée
-au ViewModel), cône de cap sous le point de position, icône d'application.
+au ViewModel), cône de cap sous le point de position. L'icône d'application de la
+maquette est écartée : l'icône actuelle reste (voir « Écran de démarrage animé »).
 
 **Polices** : Bricolage Grotesque (titres, chiffres) et Figtree (interface), fichiers
 variables officiels de Google Fonts dans `res/font`, licence SIL OFL 1.1 (textes dans
@@ -1197,8 +1250,8 @@ réseau) et ombres peu fidèles.
 ## État actuel
 
 - `assembleDebug` et `testDebugUnitTest` passent.
-- 274 tests unitaires en 30 suites : `ScreensScreenshotTest` (43, captures seules —
-  voir « Refonte de l'interface »), `InterfaceRegressionTest` (5), `Iso8601Test` (16), `UpdateManifestTest` (16),
+- 276 tests unitaires en 31 suites : `ScreensScreenshotTest` (43, captures seules —
+  voir « Refonte de l'interface »), `InterfaceRegressionTest` (5), `SplashScreenTest` (2), `Iso8601Test` (16), `UpdateManifestTest` (16),
   `CleanTrackTest` (15), `SplitTrackTest` (14), `CutPortionTest` (19), `ExtendTrackTest` (8), `TrashTest` (11), `DebugLogTest` (5), `TouchLogTest` (2), `BearingTest` (10),
   `SolarTimesTest` (9), `KmlColorTest` (8), `AltitudeSmootherTest` (7), `KmlExportTest` (16), `KmlRoundTripTest` (7),
   `RecordingGuardsTest` (7), `KmlStyleTableTest` (8), `TrackSegmentsTest` (7),

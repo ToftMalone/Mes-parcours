@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Comme values-v31/themes.xml, sur le fond sombre de l'application (DarkSurface). -->
+    <style name="Theme.MyApplication" parent="android:Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowSplashScreenBackground">#0F1512</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_icone_animee</item>
+        <item name="android:windowSplashScreenAnimationDuration">1000</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#0F172A</item>
+    </style>
+</resources>
