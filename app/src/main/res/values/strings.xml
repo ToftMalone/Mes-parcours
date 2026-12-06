@@ -398,6 +398,12 @@
     <string name="rel_1_0_a">Première version stable</string>
     <string name="rel_2_1_0_a">L\'application suit la langue du téléphone, en 11 langues</string>
     <string name="rel_2_1_0_b">Les notes de version s\'affichent dans votre langue</string>
+    <string name="rel_2_6_a">Import : un parcours importé s\'affiche tout de suite sur la carte</string>
+    <string name="rel_2_6_b">Carte : l\'orientation se règle en «\u00A0Nord\u00A0» ou «\u00A0Direction\u00A0», au lieu de «\u00A02D\u00A0» et «\u00A03D\u00A0»</string>
+    <string name="rel_2_6_c">Démarrage : le tracé de l\'icône se dessine à l\'ouverture de l\'application (Android 12 et plus)</string>
+    <string name="rel_2_6_d">Animations : boutons et cartes qui s\'enfoncent sous le doigt, chiffres qui défilent dans la fiche, parcours de l\'historique qui s\'agrandit jusqu\'à sa fiche, passage jour/nuit en fondu</string>
+    <string name="rel_2_6_e">Geste de retour : la page suit le doigt (Android 14 et plus)</string>
+    <string name="rel_2_6_f">Formes décoratives et icônes des outils animées</string>
     <string name="rel_2_5_1_a">Prolonger : le bout d\'un tracé s\'allonge vraiment, au lieu de créer une nouvelle portion dans Google Earth</string>
     <string name="rel_2_5_1_b">Fiche d\'un parcours : n\'affiche plus un instant le parcours regardé juste avant</string>
     <string name="rel_2_5_1_c">Historique : retrouve son onglet et sa position au retour d\'une fiche, et les parcours apparaissent tout de suite en faisant défiler</string>
