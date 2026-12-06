@@ -855,7 +855,8 @@ private fun SelectedTrackCard(track: Track, subtitle: String, onClick: () -> Uni
 /** Choix d'un parcours, dans une feuille : pour découper, nettoyer ou prolonger. */
 @Composable
 private fun TrackPickerSheet(tracks: List<Track>, selectedId: Long?, onPick: (Track) -> Unit, onDismiss: () -> Unit) {
-    MpSheet(onDismissRequest = onDismiss) {
+    // La liste défile d'elle-même : la feuille, non (voir MpSheet).
+    MpSheet(onDismissRequest = onDismiss, scrollable = false) {
         SheetHeader(stringResource(R.string.picker_title))
         Spacer(modifier = Modifier.height(14.dp))
         Column(

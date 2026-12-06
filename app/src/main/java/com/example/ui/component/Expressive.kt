@@ -51,6 +51,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Route
@@ -654,11 +656,19 @@ fun MpDialog(
 /**
  * Feuille montante de la maquette : coins de 32 dp en haut, `surfaceContainerLow`,
  * poignée de 32 × 4 dp. Le contenu est déjà dans ses marges.
+ *
+ * **Le contenu défile** quand il dépasse la fenêtre : en écran partagé ou en paysage
+ * (environ 410 dp de haut), le bas d'« Apparence du tracé » était coupé, épaisseur et
+ * « Appliquer » hors d'atteinte. Une feuille qui fait déjà défiler sa propre liste en
+ * gardant un bouton en bas passe [scrollable] à faux : deux défilements imbriqués sans
+ * borne de hauteur font planter Compose. Une liste bornée (`heightIn(max = …)`) peut, elle,
+ * rester dans une feuille qui défile.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MpSheet(
     onDismissRequest: () -> Unit,
+    scrollable: Boolean = true,
     content: @Composable ColumnScope.() -> Unit
 ) {
     androidx.compose.runtime.DisposableEffect(Unit) {
@@ -689,6 +699,7 @@ fun MpSheet(
                 // Fenêtre à part, comme les dialogues : ses touchers ont leur propre relevé.
                 .logTouches("feuille")
                 .fillMaxWidth()
+                .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                 .padding(start = 20.dp, end = 20.dp, bottom = 32.dp)
                 .navigationBarsPadding(),
             content = content
@@ -872,20 +883,25 @@ fun pushTransition(forward: Boolean): androidx.compose.animation.ContentTransfor
  * rogne son contenu et un fondu le compose dans un tampon à sa taille : l'un comme
  * l'autre tranchent l'ombre (voir « L'ombre tranchée » dans CLAUDE.md). Même mécanique
  * que le dock (`FloatingDockHost`).
+ *
+ * [fromTop] : pour un élément posé en haut de l'écran, qui descend du haut et y remonte
+ * (la barre de la sélection de l'historique dans une fenêtre basse).
  */
 @Composable
 fun SlideUpPresence(
     visible: Boolean,
     modifier: Modifier = Modifier,
+    fromTop: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val hidden = with(androidx.compose.ui.platform.LocalDensity.current) { 280.dp.toPx() }
-    val offset = remember { androidx.compose.animation.core.Animatable(if (visible) 0f else hidden) }
-    androidx.compose.runtime.LaunchedEffect(visible) {
+    val distance = with(androidx.compose.ui.platform.LocalDensity.current) { 280.dp.toPx() }
+    val hidden = if (fromTop) -distance else distance
+    val offset = remember(fromTop) { androidx.compose.animation.core.Animatable(if (visible) 0f else hidden) }
+    androidx.compose.runtime.LaunchedEffect(visible, fromTop) {
         if (visible) offset.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.75f, stiffness = 420f))
         else offset.animateTo(hidden, tween(220))
     }
-    if (!visible && offset.value >= hidden) return
+    if (!visible && offset.value == hidden) return
     Box(modifier.graphicsLayer { translationY = offset.value }) { content() }
 }
 

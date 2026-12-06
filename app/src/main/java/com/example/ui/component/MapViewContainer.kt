@@ -60,6 +60,8 @@ import org.osmdroid.views.overlay.Marker
 import org.osmdroid.views.overlay.Polyline
 import org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase
 import org.osmdroid.util.MapTileIndex
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
 
 private const val ZOOM_THRESHOLD = 11.0
 
@@ -405,6 +407,12 @@ fun MapViewContainer(
     displayWidthDp: Float? = null,
     isCurrentTracking: Boolean = false,
     zoomBannerTopPadding: androidx.compose.ui.unit.Dp = 110.dp,
+    /**
+     * Bas du bandeau des tracés masqués, en pixels depuis le haut de la fenêtre, null
+     * quand il n'est pas affiché : l'onglet Enregistrer arrête ses boutons au-dessus, en
+     * écran partagé ou en paysage, au lieu de recouvrir « Forcer l'affichage ».
+     */
+    onZoomBannerBottom: (Float?) -> Unit = {},
     isAutoFollowActive: Boolean = false,
     onAutoFollowChanged: (Boolean) -> Unit = {},
     initialCenterLat: Double? = null,
@@ -655,11 +663,14 @@ fun MapViewContainer(
 
         // Pas d'AnimatedVisibility ici : elle rogne son contenu, ombre comprise, pendant
         // toute sa transition (voir « L'ombre tranchée » dans CLAUDE.md).
+        val currentOnZoomBannerBottom by rememberUpdatedState(onZoomBannerBottom)
+        LaunchedEffect(showZoomBanner) { if (!showZoomBanner) currentOnZoomBannerBottom(null) }
         if (showZoomBanner) {
             val bannerModifier = Modifier
                 .align(Alignment.TopStart)
                 .statusBarsPadding()
                 .padding(top = zoomBannerTopPadding, start = 16.dp, end = 16.dp)
+                .onGloballyPositioned { currentOnZoomBannerBottom(it.boundsInRoot().bottom) }
             when {
                 bypassZoomThreshold -> MapPill(
                     icon = Icons.Rounded.Visibility,

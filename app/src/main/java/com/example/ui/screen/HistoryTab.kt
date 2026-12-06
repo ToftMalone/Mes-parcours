@@ -95,7 +95,31 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import com.example.data.model.Track
+import com.example.ui.component.DockBottomMargin
+import com.example.ui.component.DockHeight
+import com.example.ui.component.spaceBesideDock
 import com.example.ui.component.TrackThicknessControl
 import com.example.ui.component.BackgroundMotif
 import com.example.ui.component.CookieShape
@@ -253,25 +277,63 @@ fun HistoryTab(
         }
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Spacer(modifier = Modifier.height(contentPadding.calculateTopPadding()))
-            Text(
-                text = stringResource(R.string.history_title),
-                style = MaterialTheme.typography.headlineLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(start = 20.dp, top = 20.dp)
-            )
+        // Fenêtre basse (écran partagé, téléphone en paysage) : l'en-tête et le dock ne
+        // laissaient à la liste que la place d'un parcours, que le bouton d'import
+        // recouvrait, menu ⋮ compris. L'en-tête y défile avec la liste, et l'import quitte
+        // le dessus de la liste (voir ImportPlace).
+        val short = maxHeight < SHORT_HISTORY_HEIGHT
+        val besideRoom = importRoomBesideDock(maxWidth)
+        val fabWidth = importFabWidth()
+        val importPlace = when {
+            besideRoom >= fabWidth -> ImportPlace.BESIDE_DOCK
+            short -> ImportPlace.HEADER
+            else -> ImportPlace.ABOVE_DOCK
+        }
+        // La dernière carte doit pouvoir remonter au-dessus de ce qui flotte sur le dock :
+        // le bouton d'import d'un téléphone en portrait, la barre de la sélection.
+        val listBottom = contentPadding.calculateBottomPadding() +
+            if ((selecting && !short) || importPlace == ImportPlace.ABOVE_DOCK) 96.dp else 16.dp
+        // Fenêtre basse : la barre de la sélection se pose en haut, sur le titre, plutôt que
+        // sur le dock, où elle cachait la rangée de la sélection et le premier parcours. Le
+        // titre s'agrandit pour lui faire sa place, sans qu'elle déborde sur les catégories.
+        val density = LocalDensity.current
+        var selectionBarHeight by remember { mutableStateOf(SELECTION_BAR_HEIGHT) }
+        val titleMinHeight by animateDpAsState(
+            if (short && selecting) selectionBarHeight else 0.dp,
+            label = "titre_selection"
+        )
+
+        // Titre, catégories et rangée de la sélection : fixes au-dessus de la liste, ou
+        // premier élément de celle-ci dans une fenêtre basse.
+        val header: @Composable () -> Unit = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 16.dp, top = if (short) 4.dp else 20.dp)
+                    .heightIn(min = titleMinHeight)
+            ) {
+                Text(
+                    text = stringResource(R.string.history_title),
+                    style = MaterialTheme.typography.headlineLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.weight(1f)
+                )
+                if (importPlace == ImportPlace.HEADER) {
+                    ImportPill(onClick = importFile, progress = importProgress)
+                }
+            }
 
             Row(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp)
+                    .padding(start = 16.dp, end = 16.dp, top = if (short) 8.dp else 16.dp, bottom = 12.dp)
                     .testTag("history_categories")
             ) {
                 HistoryCategory.entries.forEach { category ->
@@ -372,32 +434,63 @@ fun HistoryTab(
                     }
                 }
             }
+        }
+
+        val emptyAction = when (selectedCategory) {
+            HistoryCategory.RECORDED -> onOpenRecording
+            HistoryCategory.IMPORTED -> importFile
+            HistoryCategory.MERGED -> onOpenTools
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                // En paysage, la barre de navigation à trois boutons et le trou de
+                // l'appareil photo se mettent sur le côté : rien ne doit passer dessous.
+                .windowInsetsPadding(SideInsets)
+        ) {
+            if (!short) {
+                Spacer(modifier = Modifier.height(contentPadding.calculateTopPadding()))
+                header()
+            }
 
             Box(modifier = Modifier.weight(1f)) {
                 if (shown.isEmpty()) {
-                    CategoryEmptyState(
-                        category = selectedCategory,
-                        onAction = when (selectedCategory) {
-                            HistoryCategory.RECORDED -> onOpenRecording
-                            HistoryCategory.IMPORTED -> importFile
-                            HistoryCategory.MERGED -> onOpenTools
-                        },
-                        modifier = Modifier.padding(bottom = contentPadding.calculateBottomPadding())
-                    )
+                    if (short) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            Spacer(modifier = Modifier.height(contentPadding.calculateTopPadding()))
+                            header()
+                            CategoryEmptyState(
+                                category = selectedCategory,
+                                onAction = emptyAction,
+                                compact = true,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                            Spacer(modifier = Modifier.height(contentPadding.calculateBottomPadding() + 16.dp))
+                        }
+                    } else {
+                        CategoryEmptyState(
+                            category = selectedCategory,
+                            onAction = emptyAction,
+                            modifier = Modifier.padding(bottom = contentPadding.calculateBottomPadding())
+                        )
+                    }
                 } else {
                     LazyColumn(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
-                        // Le bas laisse passer le bouton d'import et la barre flottante :
-                        // la dernière carte doit pouvoir remonter au-dessus des deux.
                         contentPadding = PaddingValues(
-                            start = 16.dp,
-                            end = 16.dp,
-                            bottom = contentPadding.calculateBottomPadding() + 96.dp
+                            top = if (short) contentPadding.calculateTopPadding() else 0.dp,
+                            bottom = listBottom
                         ),
                         modifier = Modifier
                             .fillMaxSize()
                             .testTag("history_list")
                     ) {
+                        if (short) item(key = HEADER_ITEM_KEY, contentType = HEADER_ITEM_KEY) { Column { header() } }
                         itemsIndexed(shown, key = { _, it -> it.id }) { _, track ->
                             StaggeredHistoryCard(if (entranceOpen) entrance else null) {
                                 val toggle = {
@@ -431,9 +524,16 @@ fun HistoryTab(
         // glissant : l'un descend quand l'autre monte, au lieu de s'échanger d'un coup.
         com.example.ui.component.SlideUpPresence(
             visible = selecting,
+            fromTop = short,
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(start = 16.dp, end = 16.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp)
+                .align(if (short) Alignment.TopCenter else Alignment.BottomCenter)
+                .windowInsetsPadding(SideInsets)
+                .padding(
+                    start = 16.dp,
+                    end = 16.dp,
+                    top = if (short) contentPadding.calculateTopPadding() + 4.dp else 0.dp,
+                    bottom = if (short) 0.dp else contentPadding.calculateBottomPadding() + 16.dp
+                )
         ) {
             SelectionActionBar(
                 count = selectedTracks.size,
@@ -441,16 +541,41 @@ fun HistoryTab(
                 onShow = { viewModel.setTracksShownOnMap(selectedTracks, true) },
                 onHide = { viewModel.setTracksShownOnMap(selectedTracks, false) },
                 onMerge = { confirmBulkMerge = true },
-                onDelete = { confirmBulkDelete = true }
+                onDelete = { confirmBulkDelete = true },
+                modifier = Modifier.onSizeChanged { selectionBarHeight = with(density) { it.height.toDp() } }
             )
         }
-        com.example.ui.component.SlideUpPresence(
-            visible = !selecting,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 16.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp)
-        ) {
-            ImportFab(onClick = importFile, progress = importProgress)
+        when (importPlace) {
+            ImportPlace.ABOVE_DOCK -> com.example.ui.component.SlideUpPresence(
+                visible = !selecting,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .windowInsetsPadding(SideInsets)
+                    .padding(end = 16.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp)
+            ) {
+                ImportFab(onClick = importFile, progress = importProgress)
+            }
+            // À droite du dock, centré sur lui : une bande aussi haute que le dock et ses
+            // deux marges de 28 dp, posée sur la barre de navigation comme lui.
+            ImportPlace.BESIDE_DOCK -> com.example.ui.component.SlideUpPresence(
+                visible = !selecting,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                    .windowInsetsPadding(SideInsets)
+                    .padding(end = IMPORT_DOCK_GAP)
+                    .height(DockHeight + DockBottomMargin * 2)
+            ) {
+                Box(contentAlignment = Alignment.CenterEnd, modifier = Modifier.fillMaxHeight()) {
+                    ImportFab(
+                        onClick = importFile,
+                        progress = importProgress,
+                        progressWidth = besideRoom.coerceAtMost(IMPORT_PROGRESS_WIDTH)
+                    )
+                }
+            }
+            // Dans l'en-tête (ImportPill).
+            ImportPlace.HEADER -> Unit
         }
     }
 
@@ -610,6 +735,36 @@ fun HistoryTab(
     }
 }
 
+/**
+ * En deçà de cette hauteur de fenêtre (écran partagé, téléphone en paysage), l'en-tête
+ * de l'historique défile avec la liste : fixe, il ne lui laissait qu'un parcours.
+ */
+private val SHORT_HISTORY_HEIGHT = 600.dp
+
+/** Marge du bouton d'import au bord de l'écran, et au dock quand il se pose à côté. */
+private val IMPORT_DOCK_GAP = 16.dp
+
+/** Bouton d'import déplié, libellé à part : 18 dp de marge, l'icône, 10 dp, 22 dp de marge. */
+private val IMPORT_FAB_CHROME = 74.dp
+
+/** Largeur de la carte de progression qui remplace le bouton d'import pendant un import. */
+private val IMPORT_PROGRESS_WIDTH = 260.dp
+
+/** Clé de l'en-tête, quand il défile avec la liste. */
+private const val HEADER_ITEM_KEY = "entete"
+
+/** Hauteur de la barre de la sélection avant sa première mesure (police non agrandie). */
+private val SELECTION_BAR_HEIGHT = 68.dp
+
+/**
+ * Côtés de l'écran à laisser libres : en paysage, la barre de navigation à trois boutons
+ * et le trou de l'appareil photo se mettent sur le côté. Nuls en portrait.
+ */
+private val SideInsets: WindowInsets
+    @Composable get() = WindowInsets.navigationBars
+        .union(WindowInsets.displayCutout)
+        .only(WindowInsetsSides.Horizontal)
+
 /** Ordre d'arrivée des cartes composées pendant l'entrée échelonnée de la liste. */
 private class EntranceOrder {
     var next = 0
@@ -674,6 +829,9 @@ private fun LazyItemScope.StaggeredHistoryCard(entrance: EntranceOrder?, content
                 // valeur intermédiaire trancherait son ombre (voir ci-dessus).
                 alpha = if (visible) 1f else 0f
             }
+            // La marge des cartes est la leur, et non celle de la liste : dans une fenêtre
+            // basse, l'en-tête défile dans la liste et va, lui, d'un bord à l'autre.
+            .padding(horizontal = 16.dp)
     ) {
         content()
     }
@@ -1047,7 +1205,9 @@ private fun SelectionAction(
 private fun ImportFab(
     onClick: () -> Unit,
     progress: com.example.data.repository.TrackRepository.ImportProgress?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Largeur de la carte de progression : moindre à côté du dock, si la place manque. */
+    progressWidth: Dp = IMPORT_PROGRESS_WIDTH
 ) {
     val press = remember { MutableInteractionSource() }
     Surface(
@@ -1073,14 +1233,121 @@ private fun ImportFab(
                     Text(stringResource(R.string.history_import_fab), style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp))
                 }
             } else {
-                ImportProgressContent(progress.fraction)
+                ImportProgressContent(progress.fraction, progressWidth)
+            }
+        }
+    }
+}
+
+/**
+ * Où se pose le bouton d'import. Flottant au-dessus du dock, il recouvrait dans une
+ * fenêtre basse le seul parcours visible, menu ⋮ compris.
+ */
+private enum class ImportPlace {
+    /** Bouton flottant au-dessus du dock, à droite : un téléphone en portrait. */
+    ABOVE_DOCK,
+
+    /** À droite du dock et à sa hauteur, quand la largeur le permet (paysage, tablette). */
+    BESIDE_DOCK,
+
+    /** Pastille ronde dans l'en-tête ([ImportPill]) : fenêtre basse et étroite. */
+    HEADER
+}
+
+/**
+ * Largeur libre à droite du dock pour le bouton d'import, marges ôtées (16 dp du bord,
+ * 16 dp du dock). Le dock est centré entre les barres de navigation (FloatingDockHost) ;
+ * un trou d'appareil photo de ce côté reprend de la place au bouton.
+ */
+@Composable
+private fun importRoomBesideDock(width: Dp): Dp {
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    val navigationBars = WindowInsets.navigationBars
+    val cutout = WindowInsets.displayCutout
+    return with(density) {
+        val navLeft = navigationBars.getLeft(this, direction).toDp()
+        val navRight = navigationBars.getRight(this, direction).toDp()
+        val cutoutRight = cutout.getRight(this, direction).toDp()
+        spaceBesideDock(width - navLeft - navRight) -
+            (cutoutRight - navRight).coerceAtLeast(0.dp) - IMPORT_DOCK_GAP * 2
+    }
+}
+
+/**
+ * Largeur du bouton d'import déplié : son libellé, mesuré à la taille de police du
+ * téléphone, plus son icône et ses marges (voir [ImportFab]).
+ */
+@Composable
+private fun importFabWidth(): Dp {
+    val measurer = rememberTextMeasurer()
+    val label = stringResource(R.string.history_import_fab)
+    val style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp)
+    val density = LocalDensity.current
+    return remember(label, style, density) {
+        with(density) { measurer.measure(label, style).size.width.toDp() }
+    } + IMPORT_FAB_CHROME
+}
+
+/**
+ * Bouton d'import d'une fenêtre basse et étroite (écran partagé) : une pastille ronde,
+ * l'icône seule, dans l'en-tête plutôt que par-dessus la liste. Pendant un import, un
+ * anneau en dit l'avancement, le pourcentage au centre ; la pastille est alors inactive,
+ * comme le bouton déplié.
+ */
+@Composable
+private fun ImportPill(
+    onClick: () -> Unit,
+    progress: com.example.data.repository.TrackRepository.ImportProgress?,
+    modifier: Modifier = Modifier
+) {
+    val press = remember { MutableInteractionSource() }
+    val fraction = progress?.fraction
+    val description = when {
+        progress == null -> stringResource(R.string.history_import_fab)
+        fraction != null -> stringResource(R.string.import_progress, (fraction * 100).toInt())
+        else -> stringResource(R.string.import_progress_unknown)
+    }
+    Surface(
+        onClick = onClick,
+        enabled = progress == null,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        interactionSource = press,
+        modifier = modifier
+            .pressScale(press, PressDepth.Icon)
+            .size(48.dp)
+            .semantics { contentDescription = description }
+            .testTag("import_button")
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            if (progress == null) {
+                Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(24.dp))
+            } else {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.testTag("import_progress")) {
+                    val ring = Modifier.size(44.dp)
+                    val track = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.15f)
+                    if (fraction != null) {
+                        // L'anneau glisse d'un pour cent au suivant au lieu de sauter.
+                        val shown by animateFloatAsState(fraction, tween(400), label = "import_pill")
+                        CircularProgressIndicator(progress = { shown }, modifier = ring, strokeWidth = 3.dp, trackColor = track)
+                        Text(
+                            stringResource(R.string.progress_percent, (fraction * 100).toInt()),
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    } else {
+                        CircularProgressIndicator(modifier = ring, strokeWidth = 3.dp, trackColor = track)
+                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ImportProgressContent(fraction: Float?) {
+private fun ImportProgressContent(fraction: Float?, width: Dp) {
     // La barre glisse d'un pour cent au suivant au lieu de sauter.
     val shown by androidx.compose.animation.core.animateFloatAsState(
         targetValue = fraction ?: 0f,
@@ -1101,7 +1368,7 @@ private fun ImportProgressContent(fraction: Float?) {
     )
     Column(
         modifier = Modifier
-            .width(260.dp)
+            .width(width)
             .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 12.dp)
             .testTag("import_progress")
     ) {
@@ -1133,42 +1400,42 @@ private fun ImportProgressContent(fraction: Float?) {
 
 // --------------------------------------------------------------------- États vides
 
-/**
- * État vide d'une catégorie : une illustration sur forme expressive, un titre, une
- * phrase, et l'action qui remplit la catégorie — elle ne se trouve pas toujours dans
- * l'historique (enregistrer, fusionner), rien ne le laisserait deviner.
- */
+/** Ce que montre l'état vide d'une catégorie. */
+private class EmptyContent(
+    val icon: ImageVector,
+    val bg: Color,
+    val fg: Color,
+    val shape: Shape,
+    /** La forme pâle qui tourne derrière l'illustration, dans la version pleine. */
+    val halo: Shape,
+    val haloSize: Dp,
+    val title: String,
+    val body: String,
+    val button: String,
+    val buttonIcon: ImageVector
+)
+
 @Composable
-private fun CategoryEmptyState(
-    category: HistoryCategory,
-    onAction: () -> Unit,
-    modifier: Modifier = Modifier
-) {
+private fun emptyContent(category: HistoryCategory): EmptyContent {
     val colors = MaterialTheme.colorScheme
-    // [halo] : la forme pâle qui tourne derrière le badge. Le badge carré de
-    // « Fusionnés » dépassait des creux d'un cookie : il prend un soleil plus grand, dont
-    // les creux passent au-delà de ses coins.
-    data class Empty(
-        val icon: ImageVector, val bg: Color, val fg: Color, val shape: Shape,
-        val halo: Shape, val haloSize: Dp,
-        val title: String, val body: String, val button: String, val buttonIcon: ImageVector
-    )
-    val e = when (category) {
-        HistoryCategory.RECORDED -> Empty(
+    // Le badge carré de « Fusionnés » dépassait des creux d'un cookie : il prend un
+    // soleil plus grand, dont les creux passent au-delà de ses coins.
+    return when (category) {
+        HistoryCategory.RECORDED -> EmptyContent(
             Icons.Rounded.Hiking, colors.primaryContainer, colors.onPrimaryContainer, CookieShape,
             SunShape, 232.dp,
             stringResource(R.string.empty_recorded_title),
             stringResource(R.string.empty_recorded_body),
             stringResource(R.string.empty_recorded_button), Icons.Rounded.RadioButtonChecked
         )
-        HistoryCategory.IMPORTED -> Empty(
+        HistoryCategory.IMPORTED -> EmptyContent(
             Icons.Rounded.UploadFile, colors.tertiaryContainer, colors.onTertiaryContainer, SunShape,
             CookieShape, 232.dp,
             stringResource(R.string.empty_imported_title),
             stringResource(R.string.empty_imported_body),
             stringResource(R.string.empty_imported_button), Icons.Rounded.UploadFile
         )
-        HistoryCategory.MERGED -> Empty(
+        HistoryCategory.MERGED -> EmptyContent(
             Icons.Rounded.Merge, colors.secondaryContainer, colors.onSecondaryContainer, RoundedCornerShape(44.dp),
             SunShape, 258.dp,
             stringResource(R.string.empty_merged_title),
@@ -1176,10 +1443,64 @@ private fun CategoryEmptyState(
             stringResource(R.string.empty_merged_button), Icons.Rounded.Handyman
         )
     }
+}
+
+/**
+ * État vide d'une catégorie : une illustration sur forme expressive, un titre, une
+ * phrase, et l'action qui remplit la catégorie — elle ne se trouve pas toujours dans
+ * l'historique (enregistrer, fusionner), rien ne le laisserait deviner.
+ *
+ * **La version pleine ne se montre que si elle tient**, halo compris : dans une fenêtre
+ * moins haute (écran partagé, petit téléphone), elle débordait au-dessus des catégories
+ * et sous le dock. La version compacte ([CompactEmptyState]) prend alors sa place.
+ */
+@Composable
+private fun CategoryEmptyState(
+    category: HistoryCategory,
+    onAction: () -> Unit,
+    modifier: Modifier = Modifier,
+    /** Version compacte d'office : l'état vide défile alors avec l'en-tête. */
+    compact: Boolean = false
+) {
+    val e = emptyContent(category)
+    if (compact) {
+        CompactEmptyState(e, category, onAction, modifier)
+        return
+    }
+    BoxWithConstraints(contentAlignment = Alignment.Center, modifier = modifier.fillMaxSize()) {
+        if (fullEmptyStateHeight(e, maxWidth) <= maxHeight) FullEmptyState(e, category, onAction)
+        else CompactEmptyState(e, category, onAction)
+    }
+}
+
+/**
+ * Hauteur de la version pleine dans une largeur [width] : l'illustration et les marges,
+ * le titre et la phrase mesurés à la taille de police du téléphone, et ce que le halo
+ * dépasse au-dessus et au-dessous de l'illustration quand il respire (+7 %).
+ */
+@Composable
+private fun fullEmptyStateHeight(e: EmptyContent, width: Dp): Dp {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val titleStyle = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = null)
+    val bodyStyle = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp)
+    return with(density) {
+        val textWidth = (width - 72.dp).roundToPx().coerceAtLeast(1)
+        val bounds = Constraints(maxWidth = textWidth)
+        val title = measurer.measure(e.title, titleStyle, constraints = bounds).size.height.toDp()
+        val body = measurer.measure(e.body, bodyStyle, constraints = bounds).size.height.toDp()
+        val halo = ((e.haloSize * 1.07f - 168.dp) / 2).coerceAtLeast(0.dp)
+        168.dp + 24.dp + title + 10.dp + body + 22.dp + 52.dp + halo * 2
+    }
+}
+
+@Composable
+private fun FullEmptyState(e: EmptyContent, category: HistoryCategory, onAction: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 36.dp)
             .testTag("history_empty_${category.name.lowercase()}")
@@ -1224,6 +1545,61 @@ private fun CategoryEmptyState(
             icon = e.buttonIcon,
             onClick = onAction,
             height = 52.dp,
+            modifier = Modifier.testTag("empty_state_action_button")
+        )
+    }
+}
+
+/**
+ * État vide d'une fenêtre basse : l'illustration réduite à 56 dp et sans halo, à côté du
+ * titre, la phrase sur toute la largeur, puis le bouton. Rien ne déborde sur les
+ * catégories, et dans une fenêtre de 410 dp le bouton tient encore au-dessus du dock.
+ */
+@Composable
+private fun CompactEmptyState(
+    e: EmptyContent,
+    category: HistoryCategory,
+    onAction: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .wrapContentWidth()
+            .widthIn(max = 560.dp)
+            .padding(horizontal = 24.dp)
+            .testTag("history_empty_${category.name.lowercase()}")
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ShapeBadge(
+                icon = e.icon,
+                containerColor = e.bg,
+                contentColor = e.fg,
+                shape = e.shape,
+                size = 56.dp,
+                iconSize = 28.dp
+            )
+            Spacer(modifier = Modifier.width(14.dp))
+            Text(
+                text = e.title,
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp, lineHeight = 24.sp),
+                color = colors.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = e.body,
+            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+            color = colors.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        MpFilledButton(
+            text = e.button,
+            icon = e.buttonIcon,
+            onClick = onAction,
+            height = 48.dp,
             modifier = Modifier.testTag("empty_state_action_button")
         )
     }

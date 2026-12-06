@@ -144,7 +144,8 @@ demandée à la main vaut pour le parcours entier, tronçons compris.
 sélectionner toutes les traces et supprimer tout ce qui est sélectionné ») : bouton
 « Sélectionner » au-dessus de la liste, ou appui long sur un parcours. Les cartes
 portent alors une case, « Tout sélectionner » vise la catégorie affichée (changer
-d'onglet vide la sélection), et une barre remplace le bouton d'import : afficher ou
+d'onglet vide la sélection), et une barre remplace le bouton d'import (en haut, sur le
+titre, dans une fenêtre basse : voir « Fenêtre basse ») : afficher ou
 masquer sur la carte (`TrackDao.setShownOnMap`, par paquets de 500 identifiants),
 fusionner (même règle que l'outil : le plus ancien accueille), supprimer (confirmé ;
 le parcours en cours d'enregistrement est refusé, comme à l'unité). Retour quitte le
@@ -1215,7 +1216,8 @@ fait pas :
   Pause/Reprendre (56 dp) et le bouton principal (72 dp : Démarrer, Nouveau parcours
   pendant le choix, Arrêter pendant l'enregistrement) ; pendant le choix, Annuler
   (48 dp) et Reprendre une trace (56 dp) au-dessus. **Ne pas revenir à la carte
-  géante ni au bouton centré de la maquette.**
+  géante ni au bouton centré de la maquette.** Quand la hauteur manque, ou en paysage,
+  la colonne se dédouble ou se pose à côté du dock (voir « Fenêtre basse »).
 - **Alertes de signal GPS : déployées depuis le point du GPS.** À la demande de
   l'auteur, l'alerte « Signal GPS trouvé / perdu » naît du petit point d'état de la
   carte de statistiques, grandit en cercle jusqu'à couvrir le bloc, puis s'y replie
@@ -1254,11 +1256,77 @@ même d'installer l'APK. C'est l'application directe de la leçon de « L'ombre
 tranchée » : regarder avant de raisonner. Limites : pas de tuiles de carte (pas de
 réseau) et ombres peu fidèles.
 
+## Fenêtre basse : écran partagé et paysage
+
+Rapporté par l'auteur après la 2.6, captures d'un écran partagé à l'appui (environ
+411 × 413 dp) : les boutons d'Enregistrer montaient sur la carte de statistiques, le
+bouton d'import de l'historique couvrait le premier parcours, menu ⋮ compris, l'écran
+vide de l'historique s'écrasait (sa colonne, plus haute que sa place, réduisait titre,
+phrase et bouton à une hauteur nulle ; seul le halo restait, posé sur les catégories),
+la carte « Sans localisation » passait sous le dock avec son bouton, et la fin des
+feuilles était hors d'atteinte (« Apparence du tracé » : l'épaisseur et « Appliquer »).
+Un téléphone en paysage (914 × 411 dp) avait les mêmes défauts. Corrigé à sa demande,
+**sans rien changer sur un téléphone en portrait** (captures Pixel 8 comparées au pixel
+près, avant et après). Il a refusé de rapprocher le dock du bas dans une fenêtre basse :
+**le dock garde sa marge de 28 dp, ne pas le reproposer.**
+
+- **Les feuilles défilent** (`MpSheet`, `scrollable = true` par défaut). Une feuille qui
+  porte déjà sa liste défilante et un bouton fixe en bas (`TrackPickerSheet`,
+  `ResumeTrackPickerSheet`) passe `scrollable = false` : une liste sans borne qui défile
+  dans une colonne qui défile fait planter Compose ; une liste bornée
+  (`heightIn(max = …)`) peut rester dans une feuille qui défile.
+- **Enregistrer** : `MapButtonsLayout` (`TrackingTab`) pose les boutons de bas en haut,
+  en colonnes de droite à gauche, jamais au-dessus du bas de la carte de statistiques ni
+  du bandeau des tracés masqués (`onZoomBannerBottom` de `MapViewContainer`). Le bouton
+  principal reste en bas à droite, toutes les tailles restent celles d'avant ; sur un
+  téléphone en portrait, une seule colonne, comme avant. Le bouton du bas de chaque
+  colonne est centré sur la ligne du bouton principal — pour le groupe des outils de la
+  carte, **sa flèche** (`MAP_TOOLS_ID`) : le groupe réserve au-dessus d'elle la place de
+  la loupe (déplier ne change ni les colonnes ni la flèche sous le doigt), et centré en
+  entier il faisait descendre la flèche sur le dock.
+- **À côté du dock quand la largeur le permet** (paysage, tablette), à la demande de
+  l'auteur : les boutons d'Enregistrer et le bouton d'import se posent à droite du dock,
+  centrés sur lui. `FloatingDock.kt` expose `DockWidth` (306 dp), `DockHeight`,
+  `DockBottomMargin` et `spaceBesideDock`. La place se compte entre les barres de
+  navigation, comme le dock ; pour l'import, le trou de l'appareil photo de ce côté
+  compte aussi (`importRoomBesideDock`), et son libellé est mesuré à la taille de police
+  du téléphone (`importFabWidth`).
+- **« Sans localisation »** : la carte défile et peut remonter au-dessus du dock ; sous
+  700 dp de haut (`PERMISSION_CARD_ROOMY_HEIGHT`), elle remonte et réduit son dessin.
+- **Historique sous 600 dp de haut** (`SHORT_HISTORY_HEIGHT`) : l'en-tête (titre,
+  catégories, rangée de la sélection) défile avec la liste, dont il est le premier
+  élément (clé `entete`). La marge de 16 dp est donc celle de chaque carte
+  (`StaggeredHistoryCard`), plus celle de la liste. L'import y devient une pastille ronde
+  de 48 dp dans le titre (`ImportPill` : anneau et pourcentage pendant un import), sauf
+  s'il tient à côté du dock (`ImportPlace`). La barre de la sélection s'y pose en haut, sur
+  le titre qui s'agrandit pour elle (`SlideUpPresence(fromTop = true)`), au lieu de couvrir
+  la rangée de la sélection et le premier parcours.
+- **L'écran vide n'est montré en grand que s'il tient**, halo compris
+  (`fullEmptyStateHeight` mesure le titre et la phrase) ; sinon `CompactEmptyState` :
+  forme de 56 dp sans halo, titre à côté, phrase, bouton. Dans 411 × 413 dp, le bouton
+  tient au-dessus du dock. Vaut aussi pour un petit téléphone en portrait.
+- **Les côtés de l'écran** : en paysage, la barre de navigation à trois boutons et le
+  trou de l'appareil photo se mettent sur le côté ; l'historique s'en écarte
+  (`SideInsets`). Les autres onglets ne le font pas encore.
+
+`FenetreBasseTest` verrouille : dix tests en écran partagé et en paysage, dont neuf
+échouent sur le code d'avant ; le dixième vérifie qu'un Pixel 8 en portrait garde la
+disposition d'avant. **Deux pièges de mesure** : l'étiquette `bottom_nav_bar` est posée
+sous la marge intérieure de 8 dp du dock (le test l'élargit), et `boundsInRoot` rogne un
+élément à ses parents — l'écran vide écrasé y paraissait en place ; le test mesure
+`positionInRoot` et la taille.
+
+**Photographier ces tailles** : remplacer le temps d'un essai les `qualifiers` de
+`ScreensScreenshotTest` par `w411dp-h413dp-normal-notlong-notround-any-port-420dpi-keyshidden-nonav`
+(écran partagé) ou `w914dp-h411dp-normal-long-notround-any-land-420dpi-keyshidden-nonav`
+(paysage). Cinq ou six de ses tests échouent alors sans qu'il y ait de défaut : ils
+touchent un élément caché derrière le dock à cette taille (outils, troisième parcours).
+
 ## État actuel
 
 - `assembleDebug` et `testDebugUnitTest` passent.
-- 277 tests unitaires en 31 suites : `ScreensScreenshotTest` (43, captures seules —
-  voir « Refonte de l'interface »), `InterfaceRegressionTest` (6), `SplashScreenTest` (2), `Iso8601Test` (16), `UpdateManifestTest` (16),
+- 287 tests unitaires en 32 suites : `ScreensScreenshotTest` (43, captures seules —
+  voir « Refonte de l'interface »), `InterfaceRegressionTest` (6), `FenetreBasseTest` (10), `SplashScreenTest` (2), `Iso8601Test` (16), `UpdateManifestTest` (16),
   `CleanTrackTest` (15), `SplitTrackTest` (14), `CutPortionTest` (19), `ExtendTrackTest` (8), `TrashTest` (11), `DebugLogTest` (5), `TouchLogTest` (2), `BearingTest` (10),
   `SolarTimesTest` (9), `KmlColorTest` (8), `AltitudeSmootherTest` (7), `KmlExportTest` (16), `KmlRoundTripTest` (7),
   `RecordingGuardsTest` (7), `KmlStyleTableTest` (8), `TrackSegmentsTest` (7),

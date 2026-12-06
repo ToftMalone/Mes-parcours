@@ -90,6 +90,25 @@ private val EmphasizedAccelerate = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
 /** Place à réserver sous le contenu qui défile quand le dock est affiché (sans la barre système). */
 val DockReservedHeight: Dp = 128.dp
 
+/** Hauteur du dock, du cahier des charges. */
+val DockHeight: Dp = 64.dp
+
+/** Le dock est posé à 28 dp au-dessus de la barre système, comme le veut le cahier des charges. */
+val DockBottomMargin: Dp = 28.dp
+
+/**
+ * Largeur du dock : l'onglet actif à 128 dp, les trois autres à 48 dp, 6 dp entre eux,
+ * 8 dp de bord. Elle ne change pas d'un onglet à l'autre.
+ */
+val DockWidth: Dp = 306.dp
+
+/**
+ * Largeur libre à droite du dock, centré dans une zone large de [width] : en paysage, un
+ * bouton qui y tient se pose à côté du dock plutôt qu'au-dessus, à la demande de
+ * l'auteur. Sur un téléphone en portrait, il ne reste rien (411 dp de large : 52 dp).
+ */
+fun spaceBesideDock(width: Dp): Dp = ((width - DockWidth) / 2).coerceAtLeast(0.dp)
+
 /**
  * Pour un écran sans marge propre (outil ouvert, page de réglages, fiche d'un
  * parcours) : il s'arrête au-dessus du dock, qui ne disparaît jamais. 64 dp de dock
@@ -143,7 +162,7 @@ fun FloatingDock(
             .shadow(14.dp, RoundedCornerShape(32.dp), ambientColor = shadow, spotColor = shadow)
             .clip(RoundedCornerShape(32.dp))
             .background(container)
-            .height(64.dp)
+            .height(DockHeight)
             .padding(8.dp)
             .testTag("bottom_nav_bar"),
         verticalAlignment = Alignment.CenterVertically,
@@ -280,7 +299,7 @@ fun FloatingDockHost(visible: Boolean, modifier: Modifier = Modifier, dock: @Com
     dock(
         modifier
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(bottom = 28.dp)
+            .padding(bottom = DockBottomMargin)
             .graphicsLayer { translationY = offset.value }
     )
 }

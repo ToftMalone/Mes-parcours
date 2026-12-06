@@ -118,6 +118,17 @@ import com.example.ui.viewmodel.TrackViewModel
 import com.example.util.FormatUtils
 import com.example.util.TrackStylePreferences
 import java.util.Locale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import com.example.ui.component.DockBottomMargin
+import com.example.ui.component.DockHeight
+import com.example.ui.component.spaceBesideDock
+import androidx.compose.foundation.layout.BoxWithConstraints
+import com.example.ui.component.DockReservedHeight
 
 enum class AlertState {
     LOST, FOUND
@@ -245,13 +256,22 @@ fun TrackingTab(
     )
     val density = LocalDensity.current
     val zoomBannerTop = with(density) { statsCardHeightPx.toDp() } + 36.dp
+    // Les boutons de la carte s'arrêtent sous la carte de statistiques et sous le bandeau
+    // des tracés masqués (positions dans la fenêtre, comme celle de l'onglet).
+    var zoomBannerBottomPx by remember { mutableStateOf<Float?>(null) }
+    var tabTopPx by remember { mutableStateOf(0f) }
 
     val startNew = {
         viewModel.startRecording(context, context.getString(R.string.track_new_name), "Parcours")
         showStartOptions = false
     }
 
-    Box(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .onGloballyPositioned { tabTopPx = it.positionInRoot().y }
+    ) {
         MapViewContainer(
             points = livePoints,
             modifier = Modifier.fillMaxSize(),
@@ -261,6 +281,7 @@ fun TrackingTab(
             overlayTracks = selectedImportedPoints,
             isCurrentTracking = isTracking,
             zoomBannerTopPadding = zoomBannerTop,
+            onZoomBannerBottom = { zoomBannerBottomPx = it },
             isAutoFollowActive = isAutoFollowActive,
             onAutoFollowChanged = { isAutoFollowActive = it },
             initialCenterLat = viewModel.lastMapCenterLat,
@@ -346,43 +367,58 @@ fun TrackingTab(
         }
 
         // --- Bas de l'écran, à droite, comme avant et aux mêmes tailles : recentrage
-        // (56 dp), puis le bouton secondaire (56 dp) et le bouton principal (72 dp).
+        // (56 dp), puis le bouton secondaire (56 dp) et le bouton principal (72 dp). En
+        // écran partagé ou en paysage, ils se répartissent en colonnes au lieu de monter
+        // sur la carte de statistiques (voir MapButtonsLayout).
         if (hasLocationPermission) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+            val gapPx = with(density) { 16.dp.toPx() }
+            val statsBottomPx = alertBoxOrigin.y + statsCardHeightPx
+            val topLimitPx = (maxOf(statsBottomPx, zoomBannerBottomPx ?: 0f) - tabTopPx + gapPx).toInt()
+            MapButtonsLayout(
+                topLimitPx = topLimitPx,
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
+                    .fillMaxSize()
                     .navigationBarsPadding()
-                    .padding(end = 20.dp, bottom = 108.dp)
             ) {
                 // Outils de la carte, repliés par défaut : la flèche déploie la liste, qui ne
                 // contient pour l'instant que la recherche d'un lieu. Le bouton grossit en
                 // apparaissant, comme ceux du choix au démarrage : `AnimatedVisibility`
                 // (fondu et dépliement) tranchait son ombre pendant toute l'animation (voir
-                // « L'ombre tranchée » dans CLAUDE.md).
-                if (toolsExpanded) {
-                    PoppingRoundButton(
-                        icon = Icons.Rounded.Search,
-                        description = stringResource(R.string.action_search_place),
-                        size = 48.dp,
-                        iconSize = 22.dp,
+                // « L'ombre tranchée » dans CLAUDE.md). Le groupe garde la hauteur et la
+                // largeur de sa liste dépliée : déplier la loupe ne doit pas faire changer
+                // les boutons de colonne, ni déplacer la flèche sous le doigt. C'est la flèche,
+                // en bas du groupe, qui s'aligne sur les autres boutons (MAP_TOOLS_ID).
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.Bottom),
+                    modifier = Modifier
+                        .layoutId(MAP_TOOLS_ID)
+                        .heightIn(min = MAP_TOOLS_EXPANDED_HEIGHT)
+                        .widthIn(min = 48.dp)
+                ) {
+                    if (toolsExpanded) {
+                        PoppingRoundButton(
+                            icon = Icons.Rounded.Search,
+                            description = stringResource(R.string.action_search_place),
+                            size = 48.dp,
+                            iconSize = 22.dp,
+                            container = MaterialTheme.colorScheme.surfaceContainerLow,
+                            content = MaterialTheme.colorScheme.primary,
+                            testTag = "map_search_button",
+                            onClick = { showSearch = true }
+                        )
+                    }
+                    RoundButton(
+                        icon = if (toolsExpanded) Icons.Rounded.KeyboardArrowDown else Icons.Rounded.KeyboardArrowUp,
+                        description = stringResource(if (toolsExpanded) R.string.action_map_tools_hide else R.string.action_map_tools_show),
+                        size = MAP_TOOLS_TOGGLE_SIZE,
+                        iconSize = 24.dp,
                         container = MaterialTheme.colorScheme.surfaceContainerLow,
-                        content = MaterialTheme.colorScheme.primary,
-                        testTag = "map_search_button",
-                        onClick = { showSearch = true }
+                        content = MaterialTheme.colorScheme.onSurfaceVariant,
+                        testTag = "map_tools_toggle",
+                        onClick = { toolsExpanded = !toolsExpanded }
                     )
                 }
-                RoundButton(
-                    icon = if (toolsExpanded) Icons.Rounded.KeyboardArrowDown else Icons.Rounded.KeyboardArrowUp,
-                    description = stringResource(if (toolsExpanded) R.string.action_map_tools_hide else R.string.action_map_tools_show),
-                    size = 40.dp,
-                    iconSize = 24.dp,
-                    container = MaterialTheme.colorScheme.surfaceContainerLow,
-                    content = MaterialTheme.colorScheme.onSurfaceVariant,
-                    testTag = "map_tools_toggle",
-                    onClick = { toolsExpanded = !toolsExpanded }
-                )
                 if (currentUserLocation != null || livePoints.isNotEmpty()) {
                     RoundButton(
                         icon = Icons.Rounded.MyLocation,
@@ -777,11 +813,11 @@ private class MainButton(
 )
 
 /**
- * Les boutons d'enregistrement, en colonne et aux tailles d'avant, dans le dessin de
- * la refonte. Le bouton du bas (72 dp) est toujours l'action principale : Démarrer,
- * Nouveau parcours pendant le choix, Arrêter pendant l'enregistrement. Au-dessus
- * (56 dp) : Pause ou Reprendre, ou « Reprendre une trace » pendant le choix ; et
- * au-dessus encore, pendant le choix seulement, Annuler (48 dp).
+ * Les boutons d'enregistrement, de haut en bas et aux tailles d'avant, dans le dessin de
+ * la refonte, posés par [MapButtonsLayout]. Le bouton du bas (72 dp) est toujours l'action
+ * principale : Démarrer, Nouveau parcours pendant le choix, Arrêter pendant
+ * l'enregistrement. Au-dessus (56 dp) : Pause ou Reprendre, ou « Reprendre une trace »
+ * pendant le choix ; et au-dessus encore, pendant le choix seulement, Annuler (48 dp).
  */
 @Composable
 private fun RecordingControls(
@@ -795,10 +831,9 @@ private fun RecordingControls(
     canResumeExisting: Boolean
 ) {
     val colors = MaterialTheme.colorScheme
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
+    // Pas de colonne à soi : chaque bouton est un élément de MapButtonsLayout, qui peut les
+    // répartir sur deux colonnes quand la hauteur manque.
+    run {
         when (mode) {
             ControlsMode.CHOICE -> {
                 key("cancel") {
@@ -845,6 +880,105 @@ private fun RecordingControls(
     }
 }
 
+/** Le groupe des outils de la carte déplié : la loupe (48 dp), 16 dp, la flèche (40 dp). */
+private val MAP_TOOLS_EXPANDED_HEIGHT = 104.dp
+
+/** La flèche qui déplie les outils de la carte, en bas de leur groupe. */
+private val MAP_TOOLS_TOGGLE_SIZE = 40.dp
+
+/** Repère du groupe des outils de la carte dans [MapButtonsLayout]. */
+private const val MAP_TOOLS_ID = "outils_carte"
+
+/** Le bouton principal s'arrête 108 dp au-dessus du bas : 16 dp au-dessus du dock (64 dp posés à 28 dp). */
+private val ABOVE_DOCK_BOTTOM = 108.dp
+
+/**
+ * Un bouton de [MapButtonsLayout], et la hauteur de ce qui, en bas de lui, s'aligne sur la
+ * ligne des boutons du bas : le bouton entier, ou la seule flèche du groupe des outils,
+ * qui réserve au-dessus d'elle la place de sa loupe.
+ */
+private class MapButton(val placeable: Placeable, val anchor: Int)
+
+/**
+ * Les boutons de la carte, en bas à droite, donnés de haut en bas comme dans une colonne :
+ * le dernier, le bouton principal, reste toujours en bas à droite. Tailles inchangées.
+ *
+ * - **Une seule colonne quand elle tient**, comme avant, le bouton principal 16 dp
+ *   au-dessus du dock.
+ * - **Sinon, plusieurs colonnes côte à côte**, remplies de bas en haut et de droite à
+ *   gauche, jamais au-dessus de [topLimitPx] (le bas de la carte de statistiques, ou du
+ *   bandeau des tracés masqués). En écran partagé (environ 410 dp de haut), la colonne
+ *   montait jusque sur la carte de statistiques : rapporté par l'auteur, captures à
+ *   l'appui. Le bouton du bas de chaque colonne est centré sur la même ligne que le bouton
+ *   principal — pour le groupe des outils, sa flèche : centré en entier, le groupe, plus
+ *   haut que sa flèche, la faisait descendre jusque sur le dock.
+ * - **À côté du dock quand la place le permet** (paysage), à la demande de l'auteur : la
+ *   ligne des boutons du bas passe alors au milieu du dock, ce qui leur rend 80 dp de haut.
+ *   Sur un téléphone en portrait, il n'y a pas la place (voir spaceBesideDock).
+ *
+ * N'intercepte aucun toucher : seule une zone où l'on peut appuyer en reçoit, la carte
+ * reste manipulable entre les boutons.
+ */
+@Composable
+private fun MapButtonsLayout(topLimitPx: Int, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Layout(content = content, modifier = modifier) { measurables, constraints ->
+        val gap = 16.dp.roundToPx()
+        val end = 20.dp.roundToPx()
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val buttons = measurables.map {
+            val placeable = it.measure(Constraints())
+            val anchor = if (it.layoutId == MAP_TOOLS_ID) MAP_TOOLS_TOGGLE_SIZE.roundToPx() else placeable.height
+            MapButton(placeable, anchor)
+        }
+        if (buttons.isEmpty()) return@Layout layout(width, height) {}
+        // De bas en haut : le dernier enfant est le bouton principal.
+        val bottomUp = buttons.asReversed()
+
+        // Chaque colonne commence par son bouton du bas, centré sur [center], et s'arrête
+        // sous [topLimitPx] ; le bouton suivant ouvre alors une colonne à sa gauche.
+        fun columns(center: Int): List<List<MapButton>> {
+            val cols = mutableListOf<MutableList<MapButton>>()
+            var top = 0
+            bottomUp.forEach { button ->
+                val col = cols.lastOrNull()
+                val h = button.placeable.height
+                if (col != null && top - gap - h >= topLimitPx) {
+                    col += button
+                    top -= gap + h
+                } else {
+                    cols += mutableListOf(button)
+                    top = center + button.anchor / 2 - h
+                }
+            }
+            return cols
+        }
+        fun widthOf(cols: List<List<MapButton>>) =
+            cols.sumOf { c -> c.maxOf { it.placeable.width } } + gap * (cols.size - 1)
+
+        val besideCenter = height - (DockBottomMargin + DockHeight / 2).roundToPx()
+        val beside = columns(besideCenter)
+        val useBeside = widthOf(beside) <= spaceBesideDock(width.toDp()).roundToPx() - end - gap
+        val center = if (useBeside) besideCenter else height - ABOVE_DOCK_BOTTOM.roundToPx() - bottomUp.first().anchor / 2
+        val cols = if (useBeside) beside else columns(center)
+
+        layout(width, height) {
+            var right = width - end
+            cols.forEach { col ->
+                val colWidth = col.maxOf { it.placeable.width }
+                var y = center + col.first().anchor / 2
+                col.forEach { button ->
+                    val p = button.placeable
+                    y -= p.height
+                    p.place(right - colWidth + (colWidth - p.width) / 2, y)
+                    y -= gap
+                }
+                right -= colWidth + gap
+            }
+        }
+    }
+}
+
 // ------------------------------------------------------------------ Reprise
 
 @Composable
@@ -853,7 +987,8 @@ private fun ResumeTrackPickerSheet(
     onDismiss: () -> Unit,
     onTrackSelected: (Track) -> Unit
 ) {
-    MpSheet(onDismissRequest = onDismiss) {
+    // La liste défile d'elle-même et « Annuler » reste en bas : la feuille, non (voir MpSheet).
+    MpSheet(onDismissRequest = onDismiss, scrollable = false) {
         SheetHeader(stringResource(R.string.resume_picker_title), stringResource(R.string.resume_picker_subtitle))
         Spacer(modifier = Modifier.height(14.dp))
         Column(
@@ -930,16 +1065,41 @@ private fun ResumeTrackPickerSheet(
 private fun PermissionDeniedOverlay(onGrantClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Box(modifier = Modifier.fillMaxSize().background(colors.background.copy(alpha = 0.72f)))
+    // Posée à 130 dp du haut, la carte passait sous le dock en écran partagé ou en paysage,
+    // et son bouton « Autoriser » devenait inaccessible : dans une fenêtre basse, elle
+    // remonte sous la pastille « Localisation désactivée », rétrécit son dessin et défile.
+    // Sur un écran large, elle garde une largeur de carte.
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val roomy = maxHeight >= PERMISSION_CARD_ROOMY_HEIGHT
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(start = 20.dp, end = 20.dp, top = if (roomy) 130.dp else 56.dp, bottom = DockReservedHeight)
+        ) {
+            PermissionDeniedCard(roomy, onGrantClick)
+        }
+    }
+}
+
+/** En dessous, la carte de « Sans localisation » ne tient plus entre 130 dp et le dock. */
+private val PERMISSION_CARD_ROOMY_HEIGHT = 700.dp
+
+@Composable
+private fun PermissionDeniedCard(roomy: Boolean, onGrantClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
+            .widthIn(max = 520.dp)
             .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(start = 20.dp, end = 20.dp, top = 130.dp)
             .shadow(10.dp, RoundedCornerShape(36.dp))
             .clip(RoundedCornerShape(36.dp))
             .background(colors.surfaceContainerLow)
-            .padding(start = 24.dp, end = 24.dp, top = 28.dp, bottom = 24.dp)
+            .padding(start = 24.dp, end = 24.dp, top = if (roomy) 28.dp else 20.dp, bottom = 24.dp)
             .testTag("permission_denied_card")
     ) {
         ShapeBadge(
@@ -947,8 +1107,8 @@ private fun PermissionDeniedOverlay(onGrantClick: () -> Unit) {
             containerColor = colors.errorContainer,
             contentColor = colors.onErrorContainer,
             shape = CookieShape,
-            size = 112.dp,
-            iconSize = 52.dp
+            size = if (roomy) 112.dp else 80.dp,
+            iconSize = if (roomy) 52.dp else 38.dp
         )
         Text(
             stringResource(R.string.permission_denied_title),
