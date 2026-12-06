@@ -20,6 +20,9 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.example.ui.component.pressClickable
+import com.example.ui.component.pressScale
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -722,14 +725,16 @@ private fun RoundButton(
 ) {
     val bg by animateColorAsState(container, label = "round_bg")
     val fg by animateColorAsState(content, label = "round_fg")
+    val press = remember { MutableInteractionSource() }
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
+            .pressScale(press)
             .size(size)
             .shadow(8.dp, CircleShape)
             .clip(CircleShape)
             .background(bg)
-            .clickable(onClick = onClick)
+            .pressClickable(press, onClick = onClick)
             .testTag(testTag)
     ) {
         Crossfade(targetState = icon, animationSpec = tween(160), label = "round_icon") { ic ->
@@ -898,14 +903,16 @@ private fun ResumeTrackPickerSheet(
             }
         }
         Spacer(modifier = Modifier.height(12.dp))
+        val cancelPress = remember { MutableInteractionSource() }
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
+                .pressScale(cancelPress)
                 .fillMaxWidth()
                 .height(52.dp)
                 .clip(RoundedCornerShape(26.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .clickable(onClick = onDismiss)
+                .pressClickable(cancelPress, onClick = onDismiss)
                 .testTag("resume_picker_cancel")
         ) {
             Text(stringResource(R.string.common_cancel), fontSize = 15.sp, fontWeight = FontWeight.Bold)
@@ -960,15 +967,17 @@ private fun PermissionDeniedOverlay(onGrantClick: () -> Unit) {
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 10.dp)
         )
+        val grantPress = remember { MutableInteractionSource() }
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .padding(top = 22.dp)
+                .pressScale(grantPress)
                 .height(56.dp)
                 .clip(RoundedCornerShape(28.dp))
                 .background(colors.primary)
-                .clickable(onClick = onGrantClick)
+                .pressClickable(grantPress, onClick = onGrantClick)
                 .padding(horizontal = 28.dp)
                 .testTag("grant_permission_button")
         ) {

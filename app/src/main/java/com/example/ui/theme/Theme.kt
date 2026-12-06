@@ -1,5 +1,19 @@
 package com.example.ui.theme
 
+import android.graphics.Bitmap
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -106,22 +120,60 @@ val MesParcoursShapes = Shapes(
 /** Couleur de l'enregistrement en cours ; voir [RecordingLight]. */
 val LocalRecordingColor = staticCompositionLocalOf { RecordingLight }
 
+/** Durée du fondu entre le thème clair et le thème sombre. */
+private const val THEME_FADE_MILLIS = 500
+
 @Composable
 fun MyApplicationTheme(
     // Dépend du réglage de mode nuit : thème du système ou capteur de luminosité.
     darkTheme: Boolean = rememberIsDarkTheme(),
     content: @Composable () -> Unit,
 ) {
+    // Passage jour/nuit en fondu, demandé par l'auteur : en mode solaire, l'entrée dans
+    // un tunnel faisait basculer tout l'écran d'un coup, en roulant. Juste avant la
+    // bascule, l'écran est dessiné dans une image ; le nouveau thème s'applique dessous,
+    // et l'image s'estompe par-dessus. Tout passe en fondu, carte et filtre des tuiles
+    // compris, pour une seule recomposition : animer les 36 couleurs du thème ferait
+    // recomposer toute l'application à chaque image, et la carte basculerait quand même
+    // d'un coup. Les dialogues et feuilles, fenêtres à part, basculent d'un coup.
+    var appliedDark by remember { mutableStateOf(darkTheme) }
+    var before by remember { mutableStateOf<ImageBitmap?>(null) }
+    val fade = remember { Animatable(0f) }
+    val view = LocalView.current
+    LaunchedEffect(darkTheme) {
+        if (darkTheme == appliedDark) {
+            before = null
+            return@LaunchedEffect
+        }
+        try {
+            // Dessin logiciel de la vue, comme une capture : rien ne change au rendu
+            // ordinaire, seul ce moment coûte quelques dizaines de millisecondes.
+            val shot = runCatching {
+                if (view.width > 0 && view.height > 0) {
+                    Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                        .also { view.draw(android.graphics.Canvas(it)) }
+                        .asImageBitmap()
+                } else null
+            }.getOrNull()
+            before = shot
+            fade.snapTo(1f)
+            appliedDark = darkTheme
+            if (shot != null) fade.animateTo(0f, tween(THEME_FADE_MILLIS))
+        } finally {
+            before = null
+        }
+    }
+
     // Palette fixe, et plus de couleur dynamique (Material You) sur Android 12+ :
     // choix de l'auteur lors de la refonte, pour une allure identique quel que soit
     // le fond d'écran du téléphone. Voir Color.kt.
-    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
+    val colorScheme = if (appliedDark) DarkColorScheme else LightColorScheme
 
     // Exposé à tout l'arbre : ce qui n'est pas stylé par Material — le filtre de
     // tuiles de la carte, notamment — doit s'accorder au même état.
     CompositionLocalProvider(
-        LocalIsDarkTheme provides darkTheme,
-        LocalRecordingColor provides if (darkTheme) RecordingDark else RecordingLight
+        LocalIsDarkTheme provides appliedDark,
+        LocalRecordingColor provides if (appliedDark) RecordingDark else RecordingLight
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
@@ -134,9 +186,19 @@ fun MyApplicationTheme(
             // hors du Scaffold, ou les réglages en capture — sortait noir en thème
             // sombre, donc illisible.
             CompositionLocalProvider(
-                androidx.compose.material3.LocalContentColor provides colorScheme.onBackground,
-                content = content
-            )
+                androidx.compose.material3.LocalContentColor provides colorScheme.onBackground
+            ) {
+                // L'image d'avant la bascule, par-dessus, le temps du fondu ; lue au
+                // dessin seulement.
+                Box(
+                    modifier = Modifier.drawWithContent {
+                        drawContent()
+                        before?.let { drawImage(it, alpha = fade.value) }
+                    }
+                ) {
+                    content()
+                }
+            }
         }
     }
 }

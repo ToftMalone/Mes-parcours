@@ -4,6 +4,7 @@ import com.example.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -143,12 +144,14 @@ fun TrackThicknessControl(value: Float, onValueChange: (Float) -> Unit, modifier
 
 @Composable
 private fun StepperButton(icon: ImageVector, description: String, testTag: String, onClick: () -> Unit) {
+    val press = remember { MutableInteractionSource() }
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
+            .pressScale(press, PressDepth.Icon)
             .size(32.dp)
             .clip(CircleShape)
-            .clickable(onClick = onClick)
+            .pressClickable(press, onClick = onClick)
             .testTag(testTag)
     ) {
         Icon(icon, contentDescription = description, modifier = Modifier.size(20.dp))

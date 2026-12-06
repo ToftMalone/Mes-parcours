@@ -2,7 +2,6 @@ package com.example.ui.screen
 
 import com.example.R
 import androidx.compose.ui.res.stringResource
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
@@ -79,6 +78,10 @@ import com.example.data.model.Track
 import com.example.data.model.TrackPoint
 import com.example.ui.component.BackgroundMotif
 import com.example.ui.component.CookieShape
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.example.ui.component.PressDepth
+import com.example.ui.component.RollingNumberText
+import com.example.ui.component.pressScale
 import com.example.ui.component.LocalAppMessenger
 import com.example.ui.component.MapViewContainer
 import com.example.ui.component.MpDialog
@@ -115,8 +118,8 @@ fun DetailView(
         onBackClick()
     }
 
-    // Support system back press
-    BackHandler { goBack() }
+    // Le retour système est géré par MainScreen, où vit la transition : il la fait
+    // suivre au doigt (retour prédictif). Un `BackHandler` ici l'emporterait sur lui.
 
     // Lie la sélection au chargement
     LaunchedEffect(trackId) {
@@ -259,15 +262,19 @@ fun DetailView(
                 }
             }
 
+            // L'enfoncement se pose après les marges : son centre est celui du bouton.
+            val backPress = remember { MutableInteractionSource() }
             Surface(
                 onClick = goBack,
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 shadowElevation = 4.dp,
+                interactionSource = backPress,
                 modifier = Modifier
                     .statusBarsPadding()
                     .padding(start = 16.dp, top = 12.dp)
+                    .pressScale(backPress, PressDepth.Icon)
                     .size(48.dp)
                     .testTag("back_button")
             ) {
@@ -501,12 +508,15 @@ private fun TrackStatsContent(
                 .weight(1f)
                 .testTag("detail_track_name")
         )
+        val renamePress = remember { MutableInteractionSource() }
         Surface(
             onClick = onRename,
             shape = CircleShape,
             color = colors.surfaceContainer,
             contentColor = colors.onSurface,
+            interactionSource = renamePress,
             modifier = Modifier
+                .pressScale(renamePress, PressDepth.Icon)
                 .size(44.dp)
                 .testTag("rename_track_button")
         ) {
@@ -518,6 +528,9 @@ private fun TrackStatsContent(
     TrackMeta(track, trackColor)
 
     Spacer(modifier = Modifier.height(16.dp))
+    // Les chiffres défilent une fois la fiche en place : 220 ms de glissement, ou 380 ms
+    // quand elle naît de sa carte de l'historique (voir trackContainer).
+    val rollStart = if (com.example.ui.component.LocalContainerTrack.current == track.id) 400 else 180
     // Distance et durée : la carte vedette, sur toute la largeur, avec un soleil qui
     // dépasse du coin (le motif ne compte pas dans sa hauteur, voir BackgroundMotif).
     Box(
@@ -544,20 +557,24 @@ private fun TrackStatsContent(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(stringResource(R.string.detail_stat_distance), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.onPrimaryContainer)
-                Text(
+                // Les chiffres de la fiche défilent à son ouverture, en cascade : la
+                // distance dès la fiche en place (rollStart), puis la durée, puis les
+                // quatre cartes.
+                RollingNumberText(
                     FormatUtils.formatDistanceShort(track.totalDistance),
                     style = StatXlTextStyle.copy(fontSize = 52.sp, lineHeight = 54.sp, letterSpacing = (-1).sp),
                     color = colors.onPrimaryContainer,
-                    maxLines = 1,
+                    delayMillis = rollStart,
                     modifier = Modifier.padding(top = 4.dp)
                 )
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text(stringResource(R.string.detail_stat_duration), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.onPrimaryContainer)
-                Text(
+                RollingNumberText(
                     FormatUtils.formatDurationShort(track.duration),
                     style = MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp, lineHeight = 32.sp),
                     color = colors.onPrimaryContainer,
+                    delayMillis = rollStart + 60,
                     modifier = Modifier.padding(top = 4.dp)
                 )
             }
@@ -566,18 +583,18 @@ private fun TrackStatsContent(
 
     Spacer(modifier = Modifier.height(8.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        StatCard(stringResource(R.string.detail_stat_avg_speed), FormatUtils.formatSpeed(track.avgSpeed), modifier = Modifier.weight(1f))
-        StatCard(stringResource(R.string.detail_stat_max_speed), FormatUtils.formatSpeed(track.maxSpeed), modifier = Modifier.weight(1f))
+        StatCard(stringResource(R.string.detail_stat_avg_speed), FormatUtils.formatSpeed(track.avgSpeed), rollDelay = rollStart + 120, modifier = Modifier.weight(1f))
+        StatCard(stringResource(R.string.detail_stat_max_speed), FormatUtils.formatSpeed(track.maxSpeed), rollDelay = rollStart + 160, modifier = Modifier.weight(1f))
     }
     Spacer(modifier = Modifier.height(8.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         StatCard(
             stringResource(R.string.detail_stat_elev_gain), "+" + FormatUtils.formatElevationShort(track.elevationGain),
-            icon = Icons.Rounded.TrendingUp, iconTint = colors.primary, modifier = Modifier.weight(1f)
+            icon = Icons.Rounded.TrendingUp, iconTint = colors.primary, rollDelay = rollStart + 200, modifier = Modifier.weight(1f)
         )
         StatCard(
             stringResource(R.string.detail_stat_elev_loss), "−" + FormatUtils.formatElevationShort(track.elevationLoss),
-            icon = Icons.Rounded.TrendingDown, iconTint = colors.tertiary, modifier = Modifier.weight(1f)
+            icon = Icons.Rounded.TrendingDown, iconTint = colors.tertiary, rollDelay = rollStart + 240, modifier = Modifier.weight(1f)
         )
     }
 
@@ -693,7 +710,8 @@ private fun StatCard(
     value: String,
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
-    iconTint: Color = Color.Unspecified
+    iconTint: Color = Color.Unspecified,
+    rollDelay: Int = 0
 ) {
     Column(
         modifier = modifier
@@ -705,11 +723,11 @@ private fun StatCard(
             if (icon != null) Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(16.dp))
             Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
-        Text(
+        RollingNumberText(
             value,
             style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp, lineHeight = 28.sp),
             color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
+            delayMillis = rollDelay,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 4.dp)
         )
@@ -747,12 +765,14 @@ private fun BottomAction(
     modifier: Modifier = Modifier,
     height: Dp = 60.dp
 ) {
+    val press = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(height / 2),
         color = container,
         contentColor = content,
-        modifier = modifier.height(height)
+        interactionSource = press,
+        modifier = modifier.pressScale(press).height(height)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -774,12 +794,14 @@ private fun ExportCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val press = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(28.dp),
         color = container,
         contentColor = content,
-        modifier = modifier
+        interactionSource = press,
+        modifier = modifier.pressScale(press, PressDepth.Card)
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
             Text(format, style = StatXlTextStyle.copy(fontSize = 30.sp, lineHeight = 34.sp, letterSpacing = 0.sp))

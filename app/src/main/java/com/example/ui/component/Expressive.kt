@@ -7,6 +7,33 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.material3.ripple
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.unit.Constraints
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -322,6 +349,185 @@ fun MpSwitch(
     )
 }
 
+// ---------------------------------------------------------------------- Appui
+
+/**
+ * Profondeur de l'enfoncement à l'appui, selon la taille de ce qu'on touche : un petit
+ * bouton rond s'enfonce franchement, une carte pleine largeur à peine (5 % de 360 dp,
+ * c'est déjà 18 dp), une ligne de liste encore moins.
+ */
+enum class PressDepth(val scale: Float) { Icon(0.88f), Button(0.94f), Card(0.97f), Row(0.985f) }
+
+/**
+ * Enfoncement à l'appui (Material 3 Expressive), demandé par l'auteur : l'élément
+ * rétrécit tant qu'on appuie, puis revient avec un petit rebond. À poser **en tête** de
+ * la chaîne, avant `clip` et `background` : une couche placée après eux ne rétrécirait
+ * que le contenu, pas le fond. Le même [interactionSource] va au `clickable` (ou au
+ * `Surface`, au `Button`), sans quoi rien ne bouge.
+ *
+ * Un appui bref va quand même au bout de l'enfoncement avant de revenir : un simple
+ * toucher, relâché avant que le ressort n'ait bougé, ne se verrait pas. Mise à
+ * l'échelle par une couche (`placeWithLayer`), qui ne rogne rien : les ombres restent
+ * entières, et rien n'est remis en page.
+ */
+fun Modifier.pressScale(interactionSource: InteractionSource, depth: PressDepth = PressDepth.Button): Modifier =
+    this then PressScaleElement(interactionSource, depth.scale)
+
+private data class PressScaleElement(
+    val source: InteractionSource,
+    val pressed: Float
+) : ModifierNodeElement<PressScaleNode>() {
+    override fun create() = PressScaleNode(source, pressed)
+    override fun update(node: PressScaleNode) = node.update(source, pressed)
+    override fun InspectorInfo.inspectableProperties() {
+        name = "pressScale"
+    }
+}
+
+private class PressScaleNode(
+    private var source: InteractionSource,
+    private var pressed: Float
+) : Modifier.Node(), LayoutModifierNode {
+    private val scale = Animatable(1f)
+    private var collecting: Job? = null
+    private var pressing: Job? = null
+    private var releasing: Job? = null
+
+    override fun onAttach() = collect()
+
+    fun update(newSource: InteractionSource, newPressed: Float) {
+        pressed = newPressed
+        if (newSource != source) {
+            source = newSource
+            if (isAttached) collect()
+        }
+    }
+
+    private fun collect() {
+        collecting?.cancel()
+        collecting = coroutineScope.launch {
+            source.interactions.collect { interaction ->
+                when (interaction) {
+                    is PressInteraction.Press -> {
+                        releasing?.cancel()
+                        pressing = launch { scale.animateTo(pressed, PRESS_SPRING) }
+                    }
+                    is PressInteraction.Release, is PressInteraction.Cancel -> {
+                        val going = pressing
+                        releasing = launch {
+                            going?.join()
+                            scale.animateTo(1f, RELEASE_SPRING)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+        val placeable = measurable.measure(constraints)
+        return layout(placeable.width, placeable.height) {
+            placeable.placeWithLayer(0, 0) {
+                val s = scale.value
+                scaleX = s
+                scaleY = s
+            }
+        }
+    }
+}
+
+/**
+ * `clickable` qui signale ses appuis à [press], pour [pressScale] posé en tête de la même
+ * chaîne. Même ondulation que le `clickable` ordinaire : celle de Material 3, que
+ * `MaterialTheme` fournit aussi par défaut.
+ */
+fun Modifier.pressClickable(press: MutableInteractionSource, enabled: Boolean = true, onClick: () -> Unit): Modifier =
+    clickable(interactionSource = press, indication = ripple(), enabled = enabled, onClick = onClick)
+
+/** Descente franche, sans rebond ; remontée avec un léger dépassement. */
+private val PRESS_SPRING = spring<Float>(dampingRatio = 1f, stiffness = 1400f)
+private val RELEASE_SPRING = spring<Float>(dampingRatio = 0.45f, stiffness = 500f)
+
+// -------------------------------------------------------- Chiffres qui défilent
+
+/** Durée du tour d'un rouleau, et écart entre deux rouleaux voisins. */
+private const val ROLL_MILLIS = 800
+private const val ROLL_STAGGER_MILLIS = 70
+
+/**
+ * Texte dont les chiffres défilent comme un compteur à rouleaux à leur première
+ * apparition, demandé par l'auteur pour la fiche d'un parcours : chaque chiffre part de
+ * 0, fait un tour complet et s'arrête sur sa valeur, de gauche à droite ; virgule et
+ * unité restent fixes. Ensuite, le texte change sans défiler (parcours en cours
+ * d'enregistrement, renommage).
+ *
+ * Les rouleaux sont **dessinés par-dessus le texte réel**, dont seuls les chiffres sont
+ * transparents pendant le défilement : la mise en page ne change pas, et l'aspect final
+ * est exactement celui d'un `Text` ordinaire. Chaque rouleau est posé sur la boîte de
+ * son chiffre, que le style rend tabulaire (`tnum`), et rogné à la hauteur de la ligne.
+ * Les valeurs animées ne sont lues qu'au dessin.
+ */
+@Composable
+fun RollingNumberText(
+    text: String,
+    style: TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+    delayMillis: Int = 0,
+    maxLines: Int = 1,
+    overflow: TextOverflow = TextOverflow.Clip
+) {
+    val digits = remember(text) { text.indices.filter { text[it].isDigit() } }
+    // La durée totale se fixe sur le texte de la première composition.
+    val total = remember { ROLL_MILLIS + ROLL_STAGGER_MILLIS * (digits.size - 1).coerceAtLeast(0) }
+    val progress = remember { Animatable(0f) }
+    var done by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(delayMillis.toLong())
+        progress.animateTo(1f, tween(total, easing = androidx.compose.animation.core.LinearEasing))
+        done = true
+    }
+    val measurer = rememberTextMeasurer()
+    val digitLayouts = remember(style, color) { (0..9).map { measurer.measure(it.toString(), style.copy(color = color)) } }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val shown = if (done) AnnotatedString(text) else buildAnnotatedString {
+        append(text)
+        digits.forEach { addStyle(SpanStyle(color = Color.Transparent), it, it + 1) }
+    }
+    Text(
+        shown,
+        style = style,
+        color = color,
+        maxLines = maxLines,
+        overflow = overflow,
+        onTextLayout = { layout = it },
+        modifier = modifier.drawWithContent {
+            drawContent()
+            if (done) return@drawWithContent
+            val l = layout ?: return@drawWithContent
+            val elapsed = progress.value * total
+            digits.forEachIndexed { i, offset ->
+                if (offset >= l.layoutInput.text.length) return@forEachIndexed
+                val box = l.getBoundingBox(offset)
+                val digit = text[offset] - '0'
+                val p = ((elapsed - i * ROLL_STAGGER_MILLIS) / ROLL_MILLIS).coerceIn(0f, 1f)
+                // Un tour complet (10 crans) plus la valeur : même un 0 défile.
+                val position = androidx.compose.animation.core.FastOutSlowInEasing.transform(p) * (10 + digit)
+                val below = position.toInt()
+                val frac = position - below
+                clipRect(box.left - box.width, box.top, box.right + box.width, box.bottom) {
+                    drawRollDigit(digitLayouts[below % 10], box, -frac * box.height)
+                    if (frac > 0f) drawRollDigit(digitLayouts[(below + 1) % 10], box, (1f - frac) * box.height)
+                }
+            }
+        }
+    )
+}
+
+private fun DrawScope.drawRollDigit(digit: TextLayoutResult, box: Rect, dy: Float) {
+    drawText(digit, topLeft = Offset(box.left + (box.width - digit.size.width) / 2f, box.top + dy))
+}
+
 // -------------------------------------------------------------------- Boutons
 
 /** Bouton plein en pilule, 48 dp : l'action principale d'un dialogue ou d'une feuille. */
@@ -336,12 +542,14 @@ fun MpFilledButton(
     contentColor: Color = MaterialTheme.colorScheme.onPrimary,
     height: Dp = 48.dp
 ) {
+    val press = remember { MutableInteractionSource() }
     Button(
         onClick = onClick,
         enabled = enabled,
         colors = ButtonDefaults.buttonColors(containerColor = containerColor, contentColor = contentColor),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 22.dp),
-        modifier = modifier.height(height)
+        interactionSource = press,
+        modifier = modifier.pressScale(press).height(height)
     ) {
         if (icon != null) {
             Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
@@ -354,7 +562,8 @@ fun MpFilledButton(
 /** Bouton texte de la maquette : l'action secondaire, en couleur primaire. */
 @Composable
 fun MpTextButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    TextButton(onClick = onClick, modifier = modifier.height(48.dp)) {
+    val press = remember { MutableInteractionSource() }
+    TextButton(onClick = onClick, interactionSource = press, modifier = modifier.pressScale(press).height(48.dp)) {
         Text(
             text,
             style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp),
@@ -648,8 +857,10 @@ fun pushTransition(forward: Boolean): androidx.compose.animation.ContentTransfor
         androidx.compose.animation.slideInHorizontally(tween(220)) { it } togetherWith
             androidx.compose.animation.slideOutHorizontally(tween(220)) { -it / 5 }
     } else {
-        androidx.compose.animation.slideInHorizontally(tween(220)) { -it / 5 } togetherWith
-            androidx.compose.animation.slideOutHorizontally(tween(220)) { it }
+        // La page qu'on referme reste au-dessus de celle qu'elle découvre : c'est elle qui
+        // s'en va, et le geste de retour la fait suivre au doigt (retour prédictif).
+        (androidx.compose.animation.slideInHorizontally(tween(220)) { -it / 5 } togetherWith
+            androidx.compose.animation.slideOutHorizontally(tween(220)) { it }).apply { targetContentZIndex = -1f }
     }
 
 /**

@@ -7,11 +7,11 @@ import android.content.Context
 import com.example.R
 import androidx.compose.ui.res.stringResource
 import android.preference.PreferenceManager
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -82,6 +82,10 @@ import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
 import com.example.ui.component.BackgroundMotif
 import com.example.ui.component.CookieShape
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.example.ui.component.PressDepth
+import com.example.ui.component.pressClickable
+import com.example.ui.component.pressScale
 import com.example.ui.component.aboveDock
 import com.example.ui.component.LocalAppMessenger
 import com.example.ui.component.MpDialog
@@ -129,7 +133,14 @@ fun SettingsTab(
 ) {
     var page by remember { mutableStateOf(SettingsPage.MAIN) }
     LaunchedEffect(page) { com.example.util.DebugLog.i("Écran", "Page des paramètres : $page") }
-    BackHandler(enabled = page != SettingsPage.MAIN) { page = SettingsPage.MAIN }
+    // La page suit le doigt pendant le geste de retour (retour prédictif).
+    val pageTransition = com.example.ui.component.rememberPredictiveTransition(
+        target = page,
+        backEnabled = page != SettingsPage.MAIN,
+        backTo = SettingsPage.MAIN,
+        onBack = { page = SettingsPage.MAIN },
+        label = "settings_transition"
+    )
     // Une page de détail n'a pas de marge propre : elle s'arrête au-dessus du dock, et
     // porte cette marge elle-même — appliquée de l'extérieur, elle changeait au début de
     // l'animation de retour, et la page qui repartait plongeait derrière le dock (comme
@@ -137,10 +148,8 @@ fun SettingsTab(
     val subPageModifier = modifier.aboveDock()
 
     // Les pages « Nouveautés » et « À propos » s'empilent en glissant, comme un outil.
-    androidx.compose.animation.AnimatedContent(
-        targetState = page,
-        transitionSpec = { com.example.ui.component.pushTransition(forward = targetState != SettingsPage.MAIN) },
-        label = "settings_transition"
+    pageTransition.transition.AnimatedContent(
+        transitionSpec = { com.example.ui.component.pushTransition(forward = targetState != SettingsPage.MAIN) }
     ) { shown ->
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             when (shown) {
@@ -372,12 +381,15 @@ private fun DebugLogRow() {
 @Composable
 private fun UpdateAvailableCard(update: AvailableUpdate, onShowUpdate: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val press = remember { MutableInteractionSource() }
+    val viewPress = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
+            .pressScale(press, PressDepth.Card)
             .fillMaxWidth()
             .clip(RoundedCornerShape(28.dp))
             .background(colors.tertiaryContainer)
-            .clickable(onClick = onShowUpdate)
+            .pressClickable(press, onClick = onShowUpdate)
             .testTag("update_available_card")
     ) {
         // Un cookie qui dépasse du coin, derrière le bouton : une nouvelle version, ça se fête.
@@ -425,10 +437,11 @@ private fun UpdateAvailableCard(update: AvailableUpdate, onShowUpdate: () -> Uni
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
+                    .pressScale(viewPress)
                     .height(40.dp)
                     .clip(RoundedCornerShape(20.dp))
                     .background(colors.tertiary)
-                    .clickable(onClick = onShowUpdate)
+                    .pressClickable(viewPress, onClick = onShowUpdate)
                     .padding(horizontal = 16.dp)
                     .testTag("show_update_button")
             ) {
@@ -474,11 +487,13 @@ private fun GroupItem(
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val press = remember { MutableInteractionSource() }
     Column(
         modifier = modifier
+            .then(if (onClick != null) Modifier.pressScale(press, PressDepth.Row) else Modifier)
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.pressClickable(press, onClick = onClick) else Modifier)
             .padding(16.dp),
         content = content
     )
@@ -498,13 +513,15 @@ private fun SettingsRow(
     leading: (@Composable () -> Unit)? = null,
     trailing: @Composable () -> Unit = {}
 ) {
+    val press = remember { MutableInteractionSource() }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         modifier = Modifier
+            .then(if (onClick != null) Modifier.pressScale(press, PressDepth.Row) else Modifier)
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.pressClickable(press, onClick = onClick) else Modifier)
             .padding(horizontal = 16.dp, vertical = if (subtitle != null) 14.dp else 16.dp)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
     ) {
@@ -611,9 +628,11 @@ private fun MapStyleThumb(
     val check by animateFloatAsState(if (selected) 1f else 0f, label = "thumb_check")
     // Pas de rognage sur la colonne entière : ses coins arrondis mordaient sur les
     // légendes sous la vignette.
+    val press = remember { MutableInteractionSource() }
     Column(
         modifier = modifier
-            .clickable(onClick = onClick)
+            .pressScale(press, PressDepth.Card)
+            .pressClickable(press, onClick = onClick)
             .testTag(testTag)
     ) {
         Box(
@@ -721,13 +740,15 @@ private fun OrientationSegment(label: String, selected: Boolean, onClick: () -> 
     val radius by animateDpAsState(if (selected) 28.dp else 12.dp, label = "orient_radius")
     val bg by animateColorAsState(if (selected) colors.primary else colors.surfaceContainer, label = "orient_bg")
     val fg by animateColorAsState(if (selected) colors.onPrimary else colors.onSurface, label = "orient_fg")
+    val press = remember { MutableInteractionSource() }
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
+            .pressScale(press)
             .height(48.dp)
             .clip(RoundedCornerShape(radius))
             .background(bg)
-            .clickable(onClick = onClick)
+            .pressClickable(press, onClick = onClick)
             .testTag(testTag)
     ) {
         Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = fg, maxLines = 1)
@@ -905,15 +926,17 @@ private fun AutoBackupGroup() {
 private fun FormatChip(label: String, checked: Boolean, enabled: Boolean, testTag: String, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val checkWidth by animateDpAsState(if (checked) 18.dp else 0.dp, label = "chip_check")
+    val press = remember { MutableInteractionSource() }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier
+            .pressScale(press)
             .height(36.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(if (checked) colors.secondaryContainer else Color.Transparent)
             .border(1.dp, if (checked) colors.secondaryContainer else colors.outlineVariant, RoundedCornerShape(12.dp))
-            .clickable(enabled = enabled, onClick = onClick)
+            .pressClickable(press, enabled = enabled, onClick = onClick)
             .padding(start = 10.dp, end = 14.dp)
             .testTag(testTag)
     ) {
@@ -937,12 +960,14 @@ private fun SubPageTopBar(title: String?, onBack: () -> Unit, backTag: String) {
             .height(56.dp)
             .offset(x = (-8).dp)
     ) {
+        val backPress = remember { MutableInteractionSource() }
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
+                .pressScale(backPress, PressDepth.Icon)
                 .size(48.dp)
                 .clip(CircleShape)
-                .clickable(onClick = onBack)
+                .pressClickable(backPress, onClick = onBack)
                 .testTag(backTag)
         ) {
             Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.common_back))

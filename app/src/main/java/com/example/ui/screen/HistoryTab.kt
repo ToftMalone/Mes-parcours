@@ -99,6 +99,13 @@ import com.example.data.model.Track
 import com.example.ui.component.TrackThicknessControl
 import com.example.ui.component.BackgroundMotif
 import com.example.ui.component.CookieShape
+import com.example.ui.component.LocalHistoryEntrance
+import com.example.ui.component.trackContainer
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.material3.ripple
+import com.example.ui.component.PressDepth
+import com.example.ui.component.pressClickable
+import com.example.ui.component.pressScale
 import com.example.ui.component.LocalAppMessenger
 import com.example.ui.component.MpDialog
 import com.example.ui.component.MpFilledButton
@@ -132,7 +139,9 @@ fun HistoryTab(
     /** « Démarrer un enregistrement » (état vide) et « Voir l'enregistrement ». */
     onOpenRecording: () -> Unit = {},
     /** « Ouvrir les outils », depuis l'état vide des fusionnés. */
-    onOpenTools: () -> Unit = {}
+    onOpenTools: () -> Unit = {},
+    /** Appui sur une carte : la fiche s'ouvre depuis elle (voir `trackContainer`). */
+    onOpenFromCard: (Long) -> Unit = onNavigateToDetails
 ) {
     val tracks by viewModel.allTracks.collectAsState()
     val isTracking by viewModel.isTracking.collectAsState()
@@ -218,7 +227,10 @@ fun HistoryTab(
     // liste : au retour d'une fiche, la liste reprend là où elle était, et sa première
     // carte visible n'a pas à attendre le rang qu'elle occupe tout en bas.
     val entrance = remember(selectedCategory) { EntranceOrder() }
-    var entranceOpen by remember(selectedCategory) { mutableStateOf(true) }
+    // Pas d'entrée au retour d'une fiche : la liste se retrouve telle quelle, et la carte
+    // où la fiche se referme doit être en place (voir LocalHistoryEntrance).
+    val playEntrance = LocalHistoryEntrance.current
+    var entranceOpen by remember(selectedCategory) { mutableStateOf(playEntrance) }
     LaunchedEffect(selectedCategory, shown.isNotEmpty()) {
         if (shown.isNotEmpty()) {
             withFrameNanos { }
@@ -394,7 +406,7 @@ fun HistoryTab(
                                 TrackHistoryCard(
                                     track = track,
                                     trackColor = Color(trackDisplayColor(track)),
-                                    onClick = { if (selecting) toggle() else onNavigateToDetails(track.id) },
+                                    onClick = { if (selecting) toggle() else onOpenFromCard(track.id) },
                                     onLongClick = {
                                         if (!selecting) {
                                             selecting = true
@@ -698,14 +710,16 @@ private fun CategoryChip(
     val radius by animateDpAsState(if (selected) 24.dp else 10.dp, spring(0.6f, 800f), label = "chip_radius")
     val container by animateColorAsState(if (selected) colors.primary else colors.surfaceContainer, label = "chip_bg")
     val content by animateColorAsState(if (selected) colors.onPrimary else colors.onSurfaceVariant, label = "chip_fg")
+    val press = remember { MutableInteractionSource() }
     Row(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
+            .pressScale(press)
             .height(48.dp)
             .clip(RoundedCornerShape(radius))
             .background(container)
-            .clickable(onClick = onClick)
+            .pressClickable(press, onClick = onClick)
             .testTag("history_category_$tag")
     ) {
         Text(
@@ -770,14 +784,25 @@ fun TrackHistoryCard(
         if (selectionMode && selected) colors.secondaryContainer else colors.surfaceContainerLow,
         label = "card_bg"
     )
+    val press = remember { MutableInteractionSource() }
+    val tilePress = remember { MutableInteractionSource() }
+    val morePress = remember { MutableInteractionSource() }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
+            // La carte s'agrandit jusqu'à devenir la fiche, et s'y referme au retour.
+            .trackContainer(track.id, isCard = true)
+            .pressScale(press, PressDepth.Card)
             .fillMaxWidth()
             .clip(RoundedCornerShape(28.dp))
             .background(cardBg)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(
+                interactionSource = press,
+                indication = ripple(),
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
             .padding(start = 12.dp, end = 6.dp, top = 14.dp, bottom = 14.dp)
             .testTag("track_card_${track.id}")
     ) {
@@ -785,8 +810,9 @@ fun TrackHistoryCard(
             color = trackColor,
             modifier = if (onColorClick != null && !selectionMode) {
                 Modifier
+                    .pressScale(tilePress, PressDepth.Icon)
                     .clip(RoundedCornerShape(14.dp))
-                    .clickable(onClick = onColorClick)
+                    .pressClickable(tilePress, onClick = onColorClick)
                     .testTag("track_color_button_${track.id}")
             } else Modifier
         )
@@ -857,9 +883,10 @@ fun TrackHistoryCard(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
+                    .pressScale(morePress, PressDepth.Icon)
                     .size(width = 28.dp, height = 44.dp)
                     .clip(RoundedCornerShape(18.dp))
-                    .clickable(onClick = onMoreClick)
+                    .pressClickable(morePress, onClick = onMoreClick)
                     .testTag("track_actions_${track.id}")
             ) {
                 Icon(
@@ -989,11 +1016,13 @@ private fun SelectionAction(
     tint: Color = MaterialTheme.colorScheme.onSurface
 ) {
     val color = if (enabled) tint else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    val press = remember { MutableInteractionSource() }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
+            .pressScale(press)
             .clip(RoundedCornerShape(20.dp))
-            .clickable(enabled = enabled, onClick = onClick)
+            .pressClickable(press, enabled = enabled, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .testTag(testTag)
     ) {
@@ -1020,6 +1049,7 @@ private fun ImportFab(
     progress: com.example.data.repository.TrackRepository.ImportProgress?,
     modifier: Modifier = Modifier
 ) {
+    val press = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
         enabled = progress == null,
@@ -1027,7 +1057,8 @@ private fun ImportFab(
         color = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         shadowElevation = 6.dp,
-        modifier = modifier.testTag("import_button")
+        interactionSource = press,
+        modifier = modifier.pressScale(press).testTag("import_button")
     ) {
         Box(Modifier.animateContentSize(spring(dampingRatio = 0.8f, stiffness = 380f))) {
             if (progress == null) {
@@ -1276,14 +1307,16 @@ private fun SheetRow(
     testTag: String? = null,
     trailing: (@Composable () -> Unit)? = null
 ) {
+    val press = remember { MutableInteractionSource() }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         modifier = Modifier
+            .pressScale(press, PressDepth.Row)
             .fillMaxWidth()
             .height(60.dp)
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(onClick = onClick)
+            .pressClickable(press, onClick = onClick)
             .padding(horizontal = 16.dp)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
     ) {
@@ -1408,14 +1441,16 @@ private fun ColorSwatch(
 ) {
     val radius by animateDpAsState(if (selected) 16.dp else 26.dp, spring(0.6f, 800f), label = "swatch_radius")
     val scale by animateFloatAsState(if (selected) 1f else 0.86f, spring(0.6f, 800f), label = "swatch_scale")
+    val press = remember { MutableInteractionSource() }
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
+            .pressScale(press, PressDepth.Icon)
             .size(52.dp)
             .scale(scale)
             .clip(RoundedCornerShape(radius))
             .background(color)
-            .clickable(enabled = enabled, onClick = onClick)
+            .pressClickable(press, enabled = enabled, onClick = onClick)
     ) {
         if (selected) {
             Icon(Icons.Rounded.Check, contentDescription = stringResource(R.string.style_color_chosen), tint = Color.White, modifier = Modifier.size(24.dp))

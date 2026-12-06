@@ -3,6 +3,17 @@ package com.example.ui.screen
 import com.example.R
 import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import com.example.ui.component.LocalContainerTrack
+import com.example.ui.component.LocalDetailVisibilityScope
+import com.example.ui.component.LocalHistoryEntrance
+import com.example.ui.component.LocalSharedTransitionScope
+import com.example.ui.component.predictiveBackScale
+import com.example.ui.component.rememberPredictiveTransition
+import com.example.ui.component.trackContainer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -63,6 +74,7 @@ import com.example.data.model.GpsStatus
 import com.example.data.model.TrackPoint
 import com.example.util.EnvironmentUtils
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun MainScreen(
     viewModel: TrackViewModel,
@@ -365,6 +377,8 @@ fun MainScreen(
 
     var currentTab by remember { mutableStateOf("enregistrer") }
     var viewingDetailedTrackId by remember { mutableStateOf<Long?>(null) }
+    // Parcours ouvert depuis sa carte de l'historique (voir `trackContainer`).
+    var containerFor by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(currentTab) { com.example.util.DebugLog.i("Écran", "Onglet affiché : $currentTab") }
     LaunchedEffect(viewingDetailedTrackId) {
         com.example.util.DebugLog.i("Écran", viewingDetailedTrackId?.let { "Fiche détail ouverte : #$it" } ?: "Aucune fiche détail ouverte")
@@ -422,15 +436,60 @@ fun MainScreen(
         // l'autre du mouvement. Ajouter un fondu par-dessus ne rendait pas la
         // transition plus douce : il la rendait transparente, donc translucide sur le
         // fond de la fenêtre.
-        AnimatedContent(
-            targetState = detailId,
+        //
+        // Le retour suit le doigt (retour prédictif) : la fiche n'a plus son propre
+        // `BackHandler`, le geste est géré ici, où vit la transition.
+        //
+        // Ouverte depuis sa carte de l'historique, la fiche naît de la carte, qui
+        // s'agrandit jusqu'à elle, et s'y referme au retour (`trackContainer`) : ni
+        // glissement ni fondu des écrans dans ce cas, la carte porte tout le mouvement.
+        val detailBack = rememberPredictiveTransition(
+            target = detailId,
+            backEnabled = detailId != null,
+            backTo = null,
+            onBack = {
+                viewModel.selectTrack(null)
+                viewingDetailedTrackId = null
+            },
+            label = "detail_transition",
+            // Fiche ouverte depuis sa carte, historique dessous : elle rétrécit sous le
+            // doigt, puis rentre dans sa carte ; sinon la transition suit le doigt.
+            seekWithGesture = {
+                val id = containerFor
+                !(id != null && id == viewingDetailedTrackId && currentTab == "historique" &&
+                    viewModel.allTracks.value.any { it.id == id })
+            }
+        )
+        val detailTransition = detailBack.transition
+        val shownTracks by viewModel.allTracks.collectAsState()
+        // Le parcours ouvert depuis sa carte, tant que la transformation tient : pendant
+        // l'ouverture, la fiche, et le retour jusqu'au bout — seulement si l'historique
+        // est l'onglet dessous et que le parcours y est encore (supprimé depuis la fiche,
+        // il n'a plus de carte où se refermer).
+        val containerTrack = containerFor?.takeIf { id ->
+            (detailId == id || detailTransition.currentState == id) &&
+                currentTab == "historique" && shownTracks.any { it.id == id }
+        }
+        LaunchedEffect(detailId, detailTransition.currentState) {
+            if (detailId == null && detailTransition.currentState == null) containerFor = null
+        }
+        SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
+        CompositionLocalProvider(
+            LocalSharedTransitionScope provides this,
+            LocalContainerTrack provides containerTrack
+        ) {
+        detailTransition.AnimatedContent(
             transitionSpec = {
-                if (targetState != null && initialState == null) {
+                if (containerTrack != null && (targetState == containerTrack || initialState == containerTrack)) {
+                    EnterTransition.None togetherWith ExitTransition.KeepUntilTransitionsFinished
+                } else if (targetState != null && initialState == null) {
                     slideInHorizontally(tween(220)) { it } togetherWith
                         slideOutHorizontally(tween(220)) { -it / 5 }
                 } else if (targetState == null && initialState != null) {
-                    slideInHorizontally(tween(220)) { -it / 5 } togetherWith
-                        slideOutHorizontally(tween(220)) { it }
+                    // La fiche qu'on referme passe au-dessus des onglets qu'elle découvre :
+                    // c'est elle qui s'en va, et le geste de retour la fait suivre au doigt.
+                    (slideInHorizontally(tween(220)) { -it / 5 } togetherWith
+                        slideOutHorizontally(tween(220)) { it }).apply { targetContentZIndex = -1f }
                 } else {
                     // Passage direct d'un parcours à un autre : sans glissement, il
                     // faut bien un fondu. Le fond opaque posé ci-dessus lui sert de
@@ -438,9 +497,13 @@ fun MainScreen(
                     fadeIn(tween(150)) togetherWith fadeOut(tween(150))
                 }
             },
-            label = "detail_transition",
             modifier = Modifier.fillMaxSize()
         ) { id ->
+        CompositionLocalProvider(
+            LocalDetailVisibilityScope provides this,
+            // Au retour d'une fiche, la liste se retrouve telle quelle, sans cascade.
+            LocalHistoryEntrance provides !(id == null && detailTransition.currentState != null)
+        ) {
             if (id != null) {
                 DetailView(
                     trackId = id,
@@ -451,7 +514,10 @@ fun MainScreen(
                         currentTab = "enregistrer"
                     },
                     // Le dock reste affiché par-dessus la fiche : elle s'arrête au-dessus de lui.
-                    modifier = modifier.aboveDock()
+                    modifier = modifier
+                        .trackContainer(id, isCard = false)
+                        .predictiveBackScale { detailBack.gesture }
+                        .aboveDock()
                 )
             } else tabStates.SaveableStateProvider("onglets") {
                 Scaffold(
@@ -522,6 +588,10 @@ fun MainScreen(
                                 onNavigateToDetails = { id ->
                                     viewingDetailedTrackId = id
                                 },
+                                onOpenFromCard = { id ->
+                                    containerFor = id
+                                    viewingDetailedTrackId = id
+                                },
                                 onResumeTrack = {
                                     viewingDetailedTrackId = null
                                     currentTab = "enregistrer"
@@ -555,6 +625,9 @@ fun MainScreen(
                 }
             }
             }
+        }
+        }
+        }
         }
 
         // Recherche d'une nouvelle version au démarrage. Ne montre rien tant qu'il

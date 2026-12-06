@@ -33,8 +33,11 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
+        android:enableOnBackInvokedCallback="true"
         android:theme="@style/Theme.MyApplication">
-        
+        <!-- enableOnBackInvokedCallback : le geste de retour transmet son avancement
+             (retour prédictif) sur Android 13 à 15 ; implicite à partir d'Android 16. -->
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

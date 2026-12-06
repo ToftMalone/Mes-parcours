@@ -963,6 +963,9 @@ tiennent toujours :
   `MpSwitch`, boutons, `MpDialog`, `MpSheet`, `WaveProgress`, et les messages en bas
   d'écran (`AppMessenger` / `LocalAppMessenger` / `AppMessageHost`) qui remplacent les
   `Toast` d'Android dans l'interface Compose.
+- `ui/component/PageTransitions.kt` — retour prédictif des pages empilées
+  (`rememberPredictiveTransition`) et carte de l'historique qui s'ouvre en fiche
+  (`trackContainer`), voir « Finitions » plus bas.
 - `ui/component/FloatingDock.kt` — le dock flottant, qui a remplacé la pilule de la
   refonte (`MainNavigationBar`, retirée) d'après un cahier des charges fourni par
   l'auteur : pilule de 64 dp à 28 dp au-dessus de la barre système, onglet actif élargi à 128 dp avec son libellé, écrasement au changement
@@ -1057,6 +1060,75 @@ changeait d'un coup :
 Avec le halo du dock, ces motifs sont les seules horloges d'animation permanentes
 ajoutées, et seulement tant qu'ils sont à l'écran (Compose les suspend en
 arrière-plan).
+
+**Finitions « que ça fasse vraiment quali »**, choisies par l'auteur parmi une liste
+(retours haptiques, profil d'altitude au doigt, récapitulatif de fin de sortie, cône de
+cap, icône d'application et écran de démarrage écartés ou remis à plus tard) :
+
+- **Boutons et cartes qui s'enfoncent à l'appui** (`pressScale`, `PressDepth`,
+  `pressClickable`, `Expressive.kt`) : l'élément rétrécit tant qu'on appuie, puis revient
+  avec un léger rebond ; un appui bref va au bout de l'enfoncement avant de revenir.
+  Profondeur selon la taille : bouton rond 0,88, bouton 0,94, carte 0,97, ligne de liste
+  0,985 (5 % d'une carte pleine largeur, c'est déjà 18 dp). **`pressScale` se pose en tête
+  de chaîne**, avant `clip` et `background` (sinon seul le contenu rétrécit), et **le même
+  `MutableInteractionSource`** va au `clickable` (`pressClickable`), au `Surface` ou au
+  `Button`. Posé sur les boutons partagés (`MpFilledButton`, `MpTextButton`) et sur chaque
+  élément cliquable des écrans, sauf le dock (ses propres animations). Mise à l'échelle par
+  `placeWithLayer` : rien n'est rogné ni remis en page. Effet de bord connu, **sans
+  conséquence au doigt** : une source explicite crée l'ondulation dès l'affichage, si bien
+  que Robolectric, qui simule des entrées de survol, peut laisser une carte grisée à 8 %
+  (l'état « survolé » de Material, qu'une souris ou un stylet montrent pour de vrai).
+- **Chiffres qui défilent** (`RollingNumberText`, `Expressive.kt`) : distance, durée et les
+  quatre cartes d'une fiche, en compteur à rouleaux, une fois à l'ouverture et en cascade.
+  Les rouleaux sont **dessinés par-dessus le texte réel**, dont seuls les chiffres sont
+  transparents pendant le défilement : mise en page et aspect final identiques à un `Text`.
+  Exige des chiffres tabulaires (`tnum`, déjà sur `StatXlTextStyle` et `headlineSmall`).
+  Départ après la mise en place de la fiche (`rollStart` : 180 ms, 400 ms quand elle naît de
+  sa carte).
+- **Passage jour/nuit en fondu** (`MyApplicationTheme`) : juste avant la bascule, l'écran
+  est dessiné dans une image (dessin logiciel de la vue), le nouveau thème s'applique
+  dessous et l'image s'estompe en 500 ms. Tout passe en fondu, carte et filtre des tuiles
+  compris, pour une seule recomposition : animer les 36 couleurs ferait recomposer toute
+  l'application à chaque image. Dialogues et feuilles, fenêtres à part, basculent d'un
+  coup. **Le dessin logiciel échoue pendant une transition partagée** (« drawRenderNode ») :
+  rattrapé, la bascule se fait alors sans fondu.
+- **La carte de l'historique s'ouvre en fiche** (`trackContainer`, `PageTransitions.kt`) :
+  transformation de conteneur — la carte s'agrandit jusqu'à la fiche (380 ms), et la fiche
+  s'y referme au retour. Seulement pour une fiche ouverte depuis sa carte
+  (`onOpenFromCard`), tant que l'historique est l'onglet dessous et que le parcours existe
+  (`LocalContainerTrack`, calculé dans `MainScreen`) ; sinon la fiche glisse comme avant
+  (ouverte depuis un outil, la fin d'un enregistrement, un import ; refermée vers un autre
+  onglet par le dock ; parcours supprimé). Les deux côtés sont mis à l'échelle
+  (`ScaleToBounds`, en largeur, collés en haut), jamais remis en page à chaque image (la
+  fiche porte une carte osmdroid) ; la carte passe au-dessus et s'efface seule, la fiche
+  restant opaque, sans quoi la liste se voit à travers à mi-course. Au retour d'une fiche,
+  la liste ne rejoue plus son entrée en cascade (`LocalHistoryEntrance`) : la carte doit
+  être en place pour accueillir la fiche.
+- **Retour prédictif** (`rememberPredictiveTransition`, Android 14 et plus ;
+  `android:enableOnBackInvokedCallback="true"` dans le manifeste) : la fiche, les outils et
+  les pages « Nouveautés » / « À propos » suivent le doigt pendant le geste de retour ;
+  lâchée, la transition va à son terme depuis là ; abandonnée, la page revient. Ce sont
+  leurs `BackHandler` qui ont été remplacés : **plus aucun `BackHandler` ne doit être actif
+  sous ces pages**, il priverait le geste de son avancement. Pour la fiche née de sa carte,
+  la transition n'est pas rembobinée (`seekWithGesture`) : rembobiner une transition
+  partagée faisait sauter la fiche vers sa carte deux ou trois images (Compose 1.7, mesuré).
+  La fiche rétrécit alors sous le doigt, coins arrondis, l'historique visible derrière
+  (`predictiveBackScale`), puis rentre dans sa carte ou reprend sa taille. La page qu'on
+  referme passe désormais **au-dessus** de celle qu'elle découvre
+  (`targetContentZIndex = -1f` dans `pushTransition` et `MainScreen`) : c'est elle qui s'en
+  va. **Journal** : avec le retour prédictif, Android 13 et plus ne transmet plus la
+  touche retour (`MainActivity.onKeyUp` ne la voit plus) ; chaque geste est noté par
+  `rememberPredictiveTransition` (« Retour (…) : geste commencé / validé à n % /
+  abandonné à n % »).
+
+**Photographier ces transitions en test.** Le dessin logiciel (`view.draw(Canvas)`) échoue
+dès qu'une transition partagée est en cours : passer par la copie de pixels matérielle de
+Robolectric (`System.setProperty("robolectric.pixelCopyRenderMode", "hardware")`, puis
+`PixelCopy.request` sur la fenêtre et vider la file principale). Le geste de retour se
+simule par `onBackPressedDispatcher.dispatchOnBackStarted` / `dispatchOnBackProgressed` /
+`dispatchOnBackCancelled` (ou `onBackPressed` pour le mener à terme), horloge des tests
+arrêtée. `MainScreen` entier tourne sous Robolectric une fois l'accueil marqué comme passé
+(`OnboardingPreferences.setCompleted`).
 
 **Écarts volontaires à la maquette**, pour ne rien promettre que l'application ne
 fait pas :

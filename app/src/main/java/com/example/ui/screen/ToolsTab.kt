@@ -4,8 +4,8 @@ import androidx.annotation.StringRes
 import com.example.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.pluralStringResource
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
@@ -114,6 +114,10 @@ import com.example.ui.component.MpTextButton
 import com.example.ui.component.AnimatedMotif
 import com.example.ui.component.BackgroundMotif
 import com.example.ui.component.CookieShape
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.example.ui.component.PressDepth
+import com.example.ui.component.pressClickable
+import com.example.ui.component.pressScale
 import com.example.ui.component.LocalAppMessenger
 import com.example.ui.component.MpSheet
 import com.example.ui.component.MpSwitch
@@ -165,8 +169,15 @@ fun ToolsTab(
     LaunchedEffect(openTool) { com.example.util.DebugLog.i("Écran", "Outil ouvert : ${openTool ?: "aucun (liste des outils)"}") }
 
     LaunchedEffect(openTool) { onInToolChanged(openTool != null) }
-    // Le retour arrière ferme l'outil avant de quitter l'onglet.
-    BackHandler(enabled = openTool != null) { openTool = null }
+    // Le retour arrière ferme l'outil avant de quitter l'onglet, et la page de l'outil
+    // suit le doigt pendant le geste (retour prédictif).
+    val toolTransition = com.example.ui.component.rememberPredictiveTransition(
+        target = openTool,
+        backEnabled = openTool != null,
+        backTo = null,
+        onBack = { openTool = null },
+        label = "tool_transition"
+    )
 
     val close = { openTool = null }
     // Un outil ouvert n'a pas de marge propre : il s'arrête au-dessus du dock. Chaque page
@@ -176,10 +187,8 @@ fun ToolsTab(
     val toolModifier = modifier.aboveDock()
     // L'outil s'ouvre en glissant depuis la droite, comme la fiche d'un parcours, et
     // repart par où il est venu. Il apparaissait d'un coup.
-    androidx.compose.animation.AnimatedContent(
-        targetState = openTool,
-        transitionSpec = { com.example.ui.component.pushTransition(forward = targetState != null) },
-        label = "tool_transition"
+    toolTransition.transition.AnimatedContent(
+        transitionSpec = { com.example.ui.component.pushTransition(forward = targetState != null) }
     ) { tool ->
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             when (tool) {
@@ -290,14 +299,16 @@ private fun ToolMenuEntry(
     onClick: () -> Unit,
     testTag: String
 ) {
+    val press = remember { MutableInteractionSource() }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(18.dp),
         modifier = Modifier
+            .pressScale(press, PressDepth.Card)
             .fillMaxWidth()
             .clip(RoundedCornerShape(32.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .clickable(onClick = onClick)
+            .pressClickable(press, onClick = onClick)
             .padding(20.dp)
             .testTag(testTag)
     ) {
@@ -442,12 +453,14 @@ private fun ToolScaffold(
                 .height(56.dp)
                 .fillMaxWidth()
         ) {
+            val backPress = remember { MutableInteractionSource() }
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
+                    .pressScale(backPress, PressDepth.Icon)
                     .size(48.dp)
                     .clip(CircleShape)
-                    .clickable(onClick = onBack)
+                    .pressClickable(backPress, onClick = onBack)
                     .testTag(backTag)
             ) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.tools_back))
@@ -489,13 +502,16 @@ private fun ToolActionButton(
     testTag: String
 ) {
     val colors = MaterialTheme.colorScheme
+    val press = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
         enabled = enabled,
         shape = RoundedCornerShape(30.dp),
         color = if (enabled) colors.primary else colors.surfaceContainerHighest,
         contentColor = if (enabled) colors.onPrimary else colors.onSurfaceVariant,
+        interactionSource = press,
         modifier = Modifier
+            .pressScale(press, PressDepth.Card)
             .fillMaxWidth()
             .height(60.dp)
             .testTag(testTag)
@@ -688,12 +704,15 @@ private fun PillButton(
     contentColor: Color,
     testTag: String? = null
 ) {
+    val press = remember { MutableInteractionSource() }
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(26.dp),
         color = container,
         contentColor = contentColor,
+        interactionSource = press,
         modifier = Modifier
+            .pressScale(press)
             .height(52.dp)
             .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
     ) {
@@ -782,14 +801,16 @@ private fun SectionLabel(text: String) {
 
 @Composable
 private fun SwitchCard(title: String, subtitle: String, checked: Boolean, onToggle: () -> Unit, testTag: String) {
+    val press = remember { MutableInteractionSource() }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
+            .pressScale(press, PressDepth.Row)
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .clickable(onClick = onToggle)
+            .pressClickable(press, onClick = onToggle)
             .padding(horizontal = 16.dp, vertical = 14.dp)
             .testTag(testTag)
     ) {
@@ -804,14 +825,16 @@ private fun SwitchCard(title: String, subtitle: String, checked: Boolean, onTogg
 /** Parcours choisi pour découper, nettoyer ou prolonger ; l'appui ouvre la liste des parcours. */
 @Composable
 private fun SelectedTrackCard(track: Track, subtitle: String, onClick: () -> Unit) {
+    val press = remember { MutableInteractionSource() }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
+            .pressScale(press, PressDepth.Card)
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .clickable(onClick = onClick)
+            .pressClickable(press, onClick = onClick)
             .padding(14.dp)
             .testTag("selected_track_card")
     ) {
@@ -1109,15 +1132,17 @@ private fun MergeTracksTool(
 private fun MergeTrackRow(track: Track, selected: Boolean, onToggle: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val rowBg by animateColorAsState(if (selected) colors.secondaryContainer else colors.surfaceContainerLow, label = "merge_row")
+    val press = remember { MutableInteractionSource() }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
+            .pressScale(press, PressDepth.Row)
             .fillMaxWidth()
             .height(64.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(rowBg)
-            .clickable(onClick = onToggle)
+            .pressClickable(press, onClick = onToggle)
             .padding(horizontal = 14.dp)
             .testTag("merge_source_${track.id}")
     ) {
@@ -1632,14 +1657,16 @@ private fun SegmentButton(
     val radius by animateDpAsState(if (selected) 28.dp else 12.dp, spring(0.6f, 800f), label = "segment_radius")
     val bg by animateColorAsState(if (selected) colors.primary else colors.surfaceContainer, label = "segment_bg")
     val fg by animateColorAsState(if (selected) colors.onPrimary else colors.onSurface, label = "segment_fg")
+    val press = remember { MutableInteractionSource() }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         modifier = modifier
+            .pressScale(press)
             .height(56.dp)
             .clip(RoundedCornerShape(radius))
             .background(bg)
-            .clickable(onClick = onClick)
+            .pressClickable(press, onClick = onClick)
             .padding(horizontal = 8.dp)
             .testTag(testTag)
     ) {
