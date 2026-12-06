@@ -52,6 +52,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
+import kotlin.math.roundToInt
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -237,51 +241,75 @@ private fun DockTab(
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val onAccent = MaterialTheme.colorScheme.onPrimary
-    val width by animateDpAsState(if (active) 128.dp else 48.dp, spring(dampingRatio = 0.8f, stiffness = 380f), label = "tabW")
+    val width by animateDpAsState(if (active) TAB_OPEN else TAB_CLOSED, spring(dampingRatio = 0.8f, stiffness = 380f), label = "tabW")
     val bg by animateColorAsState(if (active) accent else Color.Transparent, tween(250, easing = Emphasized), label = "tabBg")
     val fg by animateColorAsState(if (active) onAccent else onContainer, tween(250, easing = Emphasized), label = "tabFg")
     val labelAlpha by animateFloatAsState(if (active) 1f else 0f, tween(200, easing = Emphasized), label = "tabLabel")
     val label = stringResource(destination.labelRes)
-    Row(
-        Modifier
-            .width(width)
-            .height(48.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(bg)
-            .selectable(selected = active, onClick = onClick, role = Role.Tab)
-            .testTag(destination.testTag),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box {
-            Icon(
-                imageVector = if (active) destination.selectedIcon else destination.icon,
-                // Réduit à son icône, l'onglet se nomme par elle (TalkBack) ; actif, le libellé suffit.
-                contentDescription = if (active) null else label,
-                tint = fg,
-                modifier = Modifier.size(24.dp)
-            )
-            if (badge != null) {
-                StatusDot(
-                    badge, container,
-                    Modifier.align(Alignment.TopEnd)
-                        .then(if (destination.route == "parametres") Modifier.testTag("settings_update_badge") else Modifier),
-                    pulse = destination.route == "enregistrer"
+    // L'icône suit la largeur de l'onglet, sans à-coup. Avant, le libellé entrait et
+    // sortait de la rangée d'un coup : l'onglet qu'on quitte gardait son icône plaquée à
+    // gauche pendant qu'il rétrécissait, puis la recentrait en une image (14 dp) à la
+    // disparition du libellé ; celui qu'on ouvre la jetait à gauche à la première image.
+    // Le libellé reste donc là, invisible et hors de la sémantique une fois l'onglet
+    // quitté, et l'ensemble icône + libellé est centré sur une largeur qui s'ouvre avec
+    // l'onglet. Au repos, la disposition est celle de l'ancienne rangée centrée.
+    Layout(
+        content = {
+            Box {
+                Icon(
+                    imageVector = if (active) destination.selectedIcon else destination.icon,
+                    // Réduit à son icône, l'onglet se nomme par elle (TalkBack) ; actif, le libellé suffit.
+                    contentDescription = if (active) null else label,
+                    tint = fg,
+                    modifier = Modifier.size(24.dp)
                 )
+                if (badge != null) {
+                    StatusDot(
+                        badge, container,
+                        Modifier.align(Alignment.TopEnd)
+                            .then(if (destination.route == "parametres") Modifier.testTag("settings_update_badge") else Modifier),
+                        pulse = destination.route == "enregistrer"
+                    )
+                }
             }
-        }
-        if (labelAlpha > 0.01f) {
             Text(
                 label,
-                Modifier.padding(start = 6.dp).graphicsLayer { alpha = labelAlpha },
+                Modifier
+                    .then(if (active) Modifier else Modifier.clearAndSetSemantics {})
+                    .graphicsLayer { alpha = labelAlpha },
                 style = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight(600)),
                 color = fg,
                 maxLines = 1,
                 softWrap = false
             )
+        },
+        modifier = Modifier
+            .width(width)
+            .height(48.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(bg)
+            .selectable(selected = active, onClick = onClick, role = Role.Tab)
+            .testTag(destination.testTag)
+    ) { measurables, constraints ->
+        val icon = measurables[0].measure(Constraints())
+        // À sa largeur naturelle : ce qui dépasse de l'onglet est rogné par sa forme.
+        val text = measurables[1].measure(Constraints())
+        val w = constraints.maxWidth
+        val h = constraints.maxHeight
+        val gap = 6.dp.roundToPx()
+        val closed = TAB_CLOSED.toPx()
+        val open = ((w - closed) / (TAB_OPEN.toPx() - closed)).coerceIn(0f, 1f)
+        val x = ((w - (icon.width + open * (gap + text.width))) / 2f).roundToInt()
+        layout(w, h) {
+            icon.place(x, ((h - icon.height) / 2f).roundToInt())
+            text.place(x + icon.width + gap, ((h - text.height) / 2f).roundToInt())
         }
     }
 }
+
+/** Largeur d'un onglet réduit à son icône, puis ouvert avec son libellé (cahier des charges). */
+private val TAB_CLOSED = 48.dp
+private val TAB_OPEN = 128.dp
 
 /**
  * Pose le dock en bas, 28 dp au-dessus de la barre système, et le fait monter ou

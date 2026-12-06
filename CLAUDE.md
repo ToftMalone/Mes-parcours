@@ -995,6 +995,18 @@ tiennent toujours :
   l'état « outil ouvert », elle changeait un tour trop tard, en pleine animation (voir
   « Relecture « bugs, interface et animations » d'après la 2.5 »). Les onglets réservent
   `DockReservedHeight` (128 dp, barre système en plus) sous leur contenu qui défile.
+  **L'icône d'un onglet glisse, elle ne saute plus** (repéré par l'auteur après la 2.6,
+  « un léger et rapide bug d'animation au changement de page », filmé image par image) :
+  le libellé entrait et sortait de la rangée d'un coup (`labelAlpha > 0.01`). L'onglet
+  quitté gardait son icône plaquée à gauche pendant qu'il rétrécissait, puis la recentrait
+  en une image (14 dp) à la disparition du libellé, vers 200 ms ; l'onglet ouvert la
+  jetait à gauche à la première image. `DockTab` est désormais un `Layout` : le libellé
+  reste composé (invisible, et hors de la sémantique sur un onglet réduit, pour TalkBack
+  et les tests), et l'ensemble icône + libellé est centré sur une largeur qui s'ouvre
+  avec l'onglet (`TAB_CLOSED` → `TAB_OPEN`). Au repos, rien ne change au pixel près ;
+  ressorts et durées n'ont pas bougé. Reste, conséquence des fondus du cahier des charges
+  (non retouchés) : à mi-chemin du fondu des couleurs (vers 80 ms), icône et bulle passent
+  par des teintes proches et le contenu des deux onglets pâlit un instant.
 - Chaque écran a été refait dans son fichier : `HistoryTab`, `DetailView`,
   `ToolsTab`, `SettingsTab` (avec les pages « Nouveautés » et « À propos »),
   `UpdatePrompt` (étapes en feuilles du bas), `WelcomeScreen` (trois pages),
@@ -1432,8 +1444,8 @@ boutons de la feuille « Apparence du tracé »).
 ## État actuel
 
 - `assembleDebug` et `testDebugUnitTest` passent.
-- 305 tests unitaires en 34 suites : `ScreensScreenshotTest` (47, captures seules —
-  voir « Refonte de l'interface »), `InterfaceRegressionTest` (6), `FenetreBasseTest` (11),
+- 306 tests unitaires en 34 suites : `ScreensScreenshotTest` (47, captures seules —
+  voir « Refonte de l'interface »), `InterfaceRegressionTest` (7), `FenetreBasseTest` (11),
   `PliageTest` (4), `TablettesPliantsTest` (9), `SplashScreenTest` (2), `Iso8601Test` (16), `UpdateManifestTest` (16),
   `CleanTrackTest` (15), `SplitTrackTest` (14), `CutPortionTest` (19), `ExtendTrackTest` (8), `TrashTest` (11), `DebugLogTest` (5), `TouchLogTest` (2), `BearingTest` (10),
   `SolarTimesTest` (9), `KmlColorTest` (8), `AltitudeSmootherTest` (7), `KmlExportTest` (16), `KmlRoundTripTest` (7),

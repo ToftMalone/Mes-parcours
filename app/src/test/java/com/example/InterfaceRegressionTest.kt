@@ -9,6 +9,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,7 +59,8 @@ import org.robolectric.annotation.GraphicsMode
  * qui plongeait derrière le dock en se refermant, et les cartes de l'historique qui
  * restaient invisibles près d'une demi-seconde après un défilement. S'y ajoutent l'œil
  * d'un parcours : deux appuis rapprochés qui le laissaient ouvert, et l'œil ouvert
- * d'office à l'import.
+ * d'office à l'import. Et, après la 2.6, l'icône du dock qui sautait au changement
+ * d'onglet.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -302,5 +304,46 @@ class InterfaceRegressionTest {
             listOf(id),
             runBlocking { db.trackDao.getSelectedImportedTracksFlow().first().map { it.id } }
         )
+    }
+
+    /**
+     * Le dock au changement d'onglet, image par image : l'icône de l'onglet qu'on quitte
+     * se recentre en glissant. Son libellé sortait de la rangée d'un coup vers 200 ms, et
+     * l'icône, plaquée à gauche jusque-là, sautait de 14 dp en une image ; celle de
+     * l'onglet ouvert sautait de même vers la gauche à la première image.
+     */
+    @Test
+    fun le_dock_recentre_l_icone_de_l_onglet_quitte_sans_saut() {
+        var tab by androidx.compose.runtime.mutableStateOf("enregistrer")
+        compose.setContent {
+            MyApplicationTheme(darkTheme = false) {
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                    FloatingDockHost(visible = true, modifier = Modifier.align(Alignment.BottomCenter)) { m ->
+                        FloatingDock(currentTab = tab, onTabSelected = { tab = it }, showUpdateBadge = false, modifier = m)
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.mainClock.advanceTimeBy(3_000)
+        compose.onNodeWithTag("tab_button_history").performClick()
+        // Réduit, l'onglet quitté se nomme par son icône : c'est elle qu'on suit.
+        val label = ApplicationProvider.getApplicationContext<Context>().getString(com.example.R.string.nav_record)
+        fun iconInTab(): Float? {
+            val icons = compose.onAllNodes(androidx.compose.ui.test.hasContentDescription(label), useUnmergedTree = true)
+                .fetchSemanticsNodes()
+            val icon = icons.singleOrNull() ?: return null
+            val tabNode = compose.onNodeWithTag("tab_button_tracking").fetchSemanticsNode()
+            return icon.positionInRoot.x - tabNode.positionInRoot.x
+        }
+        val positions = (1..40).mapNotNull {
+            compose.mainClock.advanceTimeBy(16)
+            iconInTab()
+        }
+        assertTrue("l'icône de l'onglet quitté n'a pas été suivie", positions.size > 30)
+        val biggest = positions.zipWithNext { a, b -> kotlin.math.abs(b - a) }.max()
+        val limit = with(compose.density) { 4.dp.toPx() }
+        assertTrue("l'icône saute de ${biggest / compose.density.density} dp d'une image à l'autre", biggest <= limit)
     }
 }
