@@ -150,6 +150,13 @@ fusionner (même règle que l'outil : le plus ancien accueille), supprimer (conf
 le parcours en cours d'enregistrement est refusé, comme à l'unité). Retour quitte le
 mode.
 
+**Un parcours importé arrive affiché sur la carte** (l'œil ouvert), à la demande de
+l'auteur, et **seulement les imports** : un enregistrement arrive masqué, une fusion et
+les outils suivent leurs règles (voir « Découper un parcours »). L'œil est ouvert par la
+mise à jour finale d'`importTrackFromUri`, jamais sur la ligne réservée : la carte
+relirait le tracé à chaque lot écrit pendant l'import. `InterfaceRegressionTest`
+verrouille.
+
 **La corbeille**, demandée par le père de l'auteur après une suppression regrettée :
 supprimer un parcours (à l'unité, en mode sélection, ou l'original qu'un outil remplace)
 le **met à la corbeille** (`Track.deletedAt`, migration 10→11) au lieu de l'effacer. Il
@@ -1250,8 +1257,8 @@ réseau) et ombres peu fidèles.
 ## État actuel
 
 - `assembleDebug` et `testDebugUnitTest` passent.
-- 276 tests unitaires en 31 suites : `ScreensScreenshotTest` (43, captures seules —
-  voir « Refonte de l'interface »), `InterfaceRegressionTest` (5), `SplashScreenTest` (2), `Iso8601Test` (16), `UpdateManifestTest` (16),
+- 277 tests unitaires en 31 suites : `ScreensScreenshotTest` (43, captures seules —
+  voir « Refonte de l'interface »), `InterfaceRegressionTest` (6), `SplashScreenTest` (2), `Iso8601Test` (16), `UpdateManifestTest` (16),
   `CleanTrackTest` (15), `SplitTrackTest` (14), `CutPortionTest` (19), `ExtendTrackTest` (8), `TrashTest` (11), `DebugLogTest` (5), `TouchLogTest` (2), `BearingTest` (10),
   `SolarTimesTest` (9), `KmlColorTest` (8), `AltitudeSmootherTest` (7), `KmlExportTest` (16), `KmlRoundTripTest` (7),
   `RecordingGuardsTest` (7), `KmlStyleTableTest` (8), `TrackSegmentsTest` (7),

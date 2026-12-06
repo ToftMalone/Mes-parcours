@@ -37,6 +37,7 @@ import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.viewmodel.TrackViewModel
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -55,7 +56,9 @@ import org.robolectric.annotation.GraphicsMode
  * Défauts d'interface trouvés à la relecture d'après la 2.5, chacun vérifié image par
  * image avant correction : la fiche qui montrait d'abord le parcours regardé avant, l'outil
  * qui plongeait derrière le dock en se refermant, et les cartes de l'historique qui
- * restaient invisibles près d'une demi-seconde après un défilement.
+ * restaient invisibles près d'une demi-seconde après un défilement. S'y ajoutent l'œil
+ * d'un parcours : deux appuis rapprochés qui le laissaient ouvert, et l'œil ouvert
+ * d'office à l'import.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -272,6 +275,32 @@ class InterfaceRegressionTest {
         assertFalse(
             "deux appuis sur l'œil ont laissé le parcours affiché",
             runBlocking { db.trackDao.getTrackById(1)!!.isSelectedForMap }
+        )
+    }
+
+    /**
+     * Un parcours importé arrive l'œil ouvert, à la demande de l'auteur : on importe un
+     * tracé pour le voir sur la carte. Les autres (enregistrés, fusionnés, issus d'un
+     * outil) gardent leurs règles.
+     */
+    @Test
+    fun un_parcours_importe_arrive_affiche_sur_la_carte() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val file = java.io.File(context.cacheDir, "balade.gpx")
+        file.writeText(
+            "<?xml version=\"1.0\"?><gpx><trk><name>Balade</name><trkseg>" +
+                "<trkpt lat=\"45.76\" lon=\"1.86\"><time>2026-05-01T08:00:00Z</time></trkpt>" +
+                "<trkpt lat=\"45.77\" lon=\"1.87\"><time>2026-05-01T08:10:00Z</time></trkpt>" +
+                "</trkseg></trk></gpx>"
+        )
+        val id = runBlocking { repository.importTrackFromUri(context, android.net.Uri.fromFile(file)) }
+        val imported = runBlocking { db.trackDao.getTrackById(id)!! }
+        assertTrue(imported.isImported)
+        assertTrue("un parcours importé arrive l'œil fermé", imported.isSelectedForMap)
+        assertEquals(
+            "il fait partie des tracés que la carte dessine",
+            listOf(id),
+            runBlocking { db.trackDao.getSelectedImportedTracksFlow().first().map { it.id } }
         )
     }
 }

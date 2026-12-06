@@ -459,13 +459,18 @@ class TrackRepository private constructor(private val database: AppDatabase) {
                         avgSpeed = summary.avgSpeed,
                         elevationGain = summary.elevationGain,
                         elevationLoss = summary.elevationLoss,
-                        sourceColor = summary.sourceColor
+                        sourceColor = summary.sourceColor,
+                        // L'œil ouvert d'office, pour les seuls imports, à la demande de
+                        // l'auteur : on importe un tracé pour le voir sur la carte. Posé ici,
+                        // à la fin, jamais sur la ligne réservée : la carte relirait le tracé
+                        // à chaque lot écrit pendant tout l'import.
+                        isSelectedForMap = true
                     )
                 )
                 com.example.util.DebugLog.i(
                     "Import",
                     "Import terminé : #$trackId « ${summary.name} », ${summary.pointCount} points, $placemarkCount tracés KML, " +
-                        "${(summary.totalDistance / 1000).toInt()} km, en ${(System.nanoTime() - started) / 1_000_000} ms"
+                        "${(summary.totalDistance / 1000).toInt()} km, en ${(System.nanoTime() - started) / 1_000_000} ms, affiché sur la carte"
                 )
                 trackId
             } catch (e: Throwable) {
