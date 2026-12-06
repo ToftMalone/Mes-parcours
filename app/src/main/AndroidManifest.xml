@@ -38,12 +38,17 @@
         <!-- enableOnBackInvokedCallback : le geste de retour transmet son avancement
              (retour prédictif) sur Android 13 à 15 ; implicite à partir d'Android 16. -->
 
+        <!-- configChanges : plier ou déplier un pliant (Galaxy Fold, Flip), ou passer en
+             écran partagé, change la taille et la plus petite largeur de l'écran. Sans
+             smallestScreenSize et screenLayout, Android recréait l'activité, et l'appli
+             repartait sur Enregistrer en perdant la fiche ou l'outil ouvert, et les
+             points déjà posés sur la carte. Compose suit lui-même la nouvelle taille. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"
             android:theme="@style/Theme.MyApplication"
-            android:configChanges="orientation|screenSize|keyboardHidden">
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

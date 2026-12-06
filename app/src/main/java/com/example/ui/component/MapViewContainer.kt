@@ -1,5 +1,7 @@
 package com.example.ui.component
 
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.BoxWithConstraints
 import com.example.R
 import androidx.compose.ui.res.stringResource
 import android.content.Context
@@ -12,6 +14,7 @@ import android.preference.PreferenceManager
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -481,7 +484,11 @@ fun MapViewContainer(
     Box(modifier = modifier) {
         AndroidView(
             factory = { mapView },
-            modifier = Modifier.fillMaxSize(),
+            // osmdroid dessine des tuiles entières, qui débordent de la vue si rien ne la
+            // rogne : sur les captures, la carte de la fiche à l'horizontale passait sous
+            // le dock, celle du mode Flex sous la charnière. Rognée ici, elle s'arrête à
+            // son bord quel que soit le rendu.
+            modifier = Modifier.fillMaxSize().clipToBounds(),
             update = { map ->
                 val prefs = PreferenceManager.getDefaultSharedPreferences(map.context)
                 val selectedStyle = prefs.getString("pref_map_style", "mapnik") ?: "mapnik"
@@ -665,11 +672,15 @@ fun MapViewContainer(
         // toute sa transition (voir « L'ombre tranchée » dans CLAUDE.md).
         val currentOnZoomBannerBottom by rememberUpdatedState(onZoomBannerBottom)
         LaunchedEffect(showZoomBanner) { if (!showZoomBanner) currentOnZoomBannerBottom(null) }
-        if (showZoomBanner) {
+        if (showZoomBanner) BoxWithConstraints(Modifier.matchParentSize()) {
+            // Sous la carte de statistiques et aligné sur elle : sur tablette, elle se centre
+            // et s'arrête à 600 dp (voir TrackingTab), le bandeau la suit.
+            val inset = ((maxWidth - (StatsPanelMaxWidth + 40.dp)) / 2).coerceAtLeast(0.dp)
             val bannerModifier = Modifier
                 .align(Alignment.TopStart)
                 .statusBarsPadding()
-                .padding(top = zoomBannerTopPadding, start = 16.dp, end = 16.dp)
+                .padding(top = zoomBannerTopPadding, start = 16.dp + inset, end = 16.dp)
+                .widthIn(max = StatsPanelMaxWidth)
                 .onGloballyPositioned { currentOnZoomBannerBottom(it.boundsInRoot().bottom) }
             when {
                 bypassZoomThreshold -> MapPill(

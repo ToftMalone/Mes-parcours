@@ -149,6 +149,8 @@ dependencies {
   implementation(libs.play.services.location)
   implementation(libs.osmdroid.android)
   implementation(libs.androidx.work.runtime.ktx)
+  // Posture des pliants (Galaxy Flip, Fold à moitié pliés) : mode Flex d'Enregistrer.
+  implementation(libs.androidx.window)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)

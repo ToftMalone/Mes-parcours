@@ -1,5 +1,6 @@
 package com.example.ui.screen
 
+import com.example.ui.component.readableWidth
 import com.example.R
 import androidx.compose.ui.res.stringResource
 import android.os.Build
@@ -95,6 +96,8 @@ fun WelcomeScreen(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            // Sur tablette, l'accueil tient dans une colonne centrée, bouton compris.
+            .readableWidth()
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 24.dp)

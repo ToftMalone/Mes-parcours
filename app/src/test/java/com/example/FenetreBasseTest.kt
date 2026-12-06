@@ -35,6 +35,8 @@ import com.example.data.repository.TrackRepository
 import com.example.ui.component.DockReservedHeight
 import com.example.ui.component.FloatingDock
 import com.example.ui.component.FloatingDockHost
+import com.example.ui.component.aboveDock
+import com.example.ui.screen.DetailView
 import com.example.ui.screen.HistoryTab
 import com.example.ui.screen.TrackingTab
 import com.example.ui.theme.MyApplicationTheme
@@ -281,6 +283,25 @@ class FenetreBasseTest {
     }
 
     // ------------------------------------------------------------ Paysage
+
+    // ------------------------------------------------------------ Fiche
+
+    @Test
+    fun la_fiche_montre_son_titre_au_dessus_de_ses_boutons() {
+        seed()
+        docked("historique") { m ->
+            DetailView(trackId = 1, viewModel = viewModel, onBackClick = {}, modifier = m.aboveDock())
+        }
+        waitForTag("detail_track_name")
+        waitForTag("resume_track_button")
+        compose.waitForIdle()
+        // Avec ses 340 dp de carte sur 321 dp de page, la fiche repoussait tout le tiroir
+        // des chiffres sous ses boutons : ni titre ni chiffre, rien à faire défiler.
+        assertTrue(
+            "le titre de la fiche passe sous ses boutons",
+            bounds("detail_track_name").bottom <= bounds("resume_track_button").top
+        )
+    }
 
     @Config(qualifiers = PAYSAGE)
     @Test

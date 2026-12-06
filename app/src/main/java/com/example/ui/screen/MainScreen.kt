@@ -1,5 +1,21 @@
 package com.example.ui.screen
 
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material.icons.rounded.Route
 import com.example.R
 import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.BackHandler
@@ -38,6 +54,7 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
@@ -375,8 +392,11 @@ fun MainScreen(
         }
     }
 
-    var currentTab by remember { mutableStateOf("enregistrer") }
-    var viewingDetailedTrackId by remember { mutableStateOf<Long?>(null) }
+    // Gardés si Android recrée l'activité (le téléphone change de thème, l'appli revient
+    // après avoir été arrêtée) : sans cela, elle repartait sur Enregistrer, fiche refermée.
+    // Plier ou déplier un pliant ne la recrée plus du tout (configChanges du manifeste).
+    var currentTab by rememberSaveable { mutableStateOf("enregistrer") }
+    var viewingDetailedTrackId by rememberSaveable { mutableStateOf<Long?>(null) }
     // Parcours ouvert depuis sa carte de l'historique (voir `trackContainer`).
     var containerFor by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(currentTab) { com.example.util.DebugLog.i("Écran", "Onglet affiché : $currentTab") }
@@ -384,11 +404,24 @@ fun MainScreen(
         com.example.util.DebugLog.i("Écran", viewingDetailedTrackId?.let { "Fiche détail ouverte : #$it" } ?: "Aucune fiche détail ouverte")
     }
 
+    // Tablette tenue à l'horizontale (ou tout écran aussi large et assez haut) : la liste
+    // de l'historique et la fiche d'un parcours côte à côte, à la demande de l'auteur. La
+    // fiche ne recouvre plus la liste, elle s'ouvre à droite (HistoryDetailPane).
+    val configuration = LocalConfiguration.current
+    val paneDetail = currentTab == "historique" &&
+        configuration.screenWidthDp >= TWO_PANE_MIN_WIDTH_DP &&
+        configuration.screenHeightDp >= TWO_PANE_MIN_HEIGHT_DP
+
     // Le retour système ramène à l'onglet Enregistrer depuis les autres onglets
     if (viewingDetailedTrackId == null && currentTab != "enregistrer") {
         BackHandler {
             currentTab = "enregistrer"
         }
+    }
+    // … et referme d'abord la fiche ouverte à côté de la liste.
+    BackHandler(enabled = paneDetail && viewingDetailedTrackId != null) {
+        viewModel.selectTrack(null)
+        viewingDetailedTrackId = null
     }
 
     // La vue de détail recouvre les onglets, mais sans faire sortir MainScreen de la
@@ -396,7 +429,8 @@ fun MainScreen(
     // alors l'état de la mise à jour déjà détectée. Chaque aller-retour vers un
     // parcours relançait donc une requête réseau et rouvrait le bandeau que
     // l'utilisateur venait d'écarter.
-    val detailId = viewingDetailedTrackId
+    // La fiche qui recouvre les onglets : aucune quand elle s'ouvre à côté de la liste.
+    val detailId = if (paneDetail) null else viewingDetailedTrackId
     // Seulement pour placer les messages au-dessus du bouton d'action d'un outil ouvert.
     // Jamais pour la mise en page de l'outil : appliquée d'ici, la marge du dock changeait
     // un tour après l'outil, donc en pleine animation (voir ToolsTab).
@@ -575,10 +609,14 @@ fun MainScreen(
                                 }
                             )
                         }
-                        "historique" -> {
+                        // Toujours dans une rangée, la liste en premier : passer d'un volet à
+                        // deux (tablette qu'on tourne) ne la déplace pas dans la composition,
+                        // et elle garde sa catégorie et son défilement.
+                        "historique" -> Row(Modifier.fillMaxSize()) {
                             HistoryTab(
                                 viewModel = viewModel,
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = if (paneDetail) Modifier.width(HISTORY_PANE_WIDTH).fillMaxHeight()
+                                    else Modifier.weight(1f).fillMaxHeight(),
                                 // La liste défile sous la barre flottante : l'écran
                                 // gère lui-même ses marges plutôt que de s'arrêter net
                                 // au-dessus d'elle.
@@ -589,7 +627,8 @@ fun MainScreen(
                                     viewingDetailedTrackId = id
                                 },
                                 onOpenFromCard = { id ->
-                                    containerFor = id
+                                    // À côté de la liste, la carte ne s'agrandit pas en fiche.
+                                    if (!paneDetail) containerFor = id
                                     viewingDetailedTrackId = id
                                 },
                                 onResumeTrack = {
@@ -597,6 +636,18 @@ fun MainScreen(
                                     currentTab = "enregistrer"
                                 }
                             )
+                            if (paneDetail) {
+                                HistoryDetailPane(
+                                    trackId = viewingDetailedTrackId,
+                                    viewModel = viewModel,
+                                    onClose = { viewingDetailedTrackId = null },
+                                    onResumeTrack = {
+                                        viewingDetailedTrackId = null
+                                        currentTab = "enregistrer"
+                                    },
+                                    modifier = Modifier.weight(1f).fillMaxHeight()
+                                )
+                            }
                         }
                         "outils" -> {
                             ToolsTab(
@@ -709,3 +760,89 @@ fun MainScreen(
 
 /** Ordre des onglets dans le dock : le nouvel onglet arrive du côté de son bouton. */
 private val TAB_ORDER = listOf("enregistrer", "historique", "outils", "parametres")
+
+/** Largeur d'écran à partir de laquelle l'historique et la fiche se mettent côte à côte. */
+private const val TWO_PANE_MIN_WIDTH_DP = 840
+
+/** … et hauteur : un téléphone couché, assez large, n'a pas la place de deux volets. */
+private const val TWO_PANE_MIN_HEIGHT_DP = 600
+
+/** Largeur de la liste quand la fiche s'ouvre à côté d'elle. */
+private val HISTORY_PANE_WIDTH = 400.dp
+
+/**
+ * Volet de droite de l'historique sur tablette : la fiche du parcours touché dans la
+ * liste, ou une invitation à en choisir un. Un parcours remplace l'autre en fondu, comme
+ * le passage d'une fiche à une autre. Le volet s'arrête au-dessus du dock, qui reste
+ * affiché, et sous la barre d'état ; ses coins arrondis le détachent de la liste.
+ */
+@Composable
+private fun HistoryDetailPane(
+    trackId: Long?,
+    viewModel: TrackViewModel,
+    onClose: () -> Unit,
+    onResumeTrack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        modifier = modifier
+            // Consommées ici : la fiche ne les compte pas une seconde fois.
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .aboveDock()
+            .padding(top = 8.dp, end = 16.dp, bottom = 8.dp)
+            .clip(RoundedCornerShape(28.dp))
+            .border(1.dp, colors.outlineVariant, RoundedCornerShape(28.dp))
+            .testTag("history_detail_pane")
+    ) {
+        AnimatedContent(
+            targetState = trackId,
+            transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(150)) },
+            label = "volet_fiche",
+            modifier = Modifier.fillMaxSize()
+        ) { id ->
+            if (id != null) {
+                DetailView(
+                    trackId = id,
+                    viewModel = viewModel,
+                    onBackClick = onClose,
+                    onResumeTrack = onResumeTrack,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(colors.surfaceContainerLow)
+                        .padding(32.dp)
+                        .testTag("history_detail_pane_empty")
+                ) {
+                    ShapeBadge(
+                        icon = Icons.Rounded.Route,
+                        containerColor = colors.secondaryContainer,
+                        contentColor = colors.onSecondaryContainer,
+                        shape = com.example.ui.component.CookieShape,
+                        size = 96.dp,
+                        iconSize = 44.dp
+                    )
+                    Spacer(Modifier.height(20.dp))
+                    Text(
+                        stringResource(R.string.history_pane_empty_title),
+                        style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = null),
+                        color = colors.onSurface,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        stringResource(R.string.history_pane_empty_body),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
+    }
+}

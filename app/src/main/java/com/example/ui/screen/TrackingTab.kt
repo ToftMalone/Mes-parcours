@@ -2,6 +2,10 @@
 
 package com.example.ui.screen
 
+import com.example.ui.component.LocalFoldPosture
+import com.example.ui.component.FoldPosture
+import com.example.ui.component.StatsPanelMaxWidth
+import com.example.ui.component.readableWidth
 import com.example.R
 import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.AnimatedContent
@@ -255,11 +259,26 @@ fun TrackingTab(
         finishedListener = { if (it == 0f) shownAlert = null }
     )
     val density = LocalDensity.current
-    val zoomBannerTop = with(density) { statsCardHeightPx.toDp() } + 36.dp
     // Les boutons de la carte s'arrêtent sous la carte de statistiques et sous le bandeau
     // des tracés masqués (positions dans la fenêtre, comme celle de l'onglet).
     var zoomBannerBottomPx by remember { mutableStateOf<Float?>(null) }
     var tabTopPx by remember { mutableStateOf(0f) }
+
+    // Mode Flex (Galaxy Flip ou Fold posé à moitié plié), à la demande de l'auteur : la
+    // carte sur la moitié haute, les chiffres et les boutons sur la moitié basse, où l'on
+    // touche l'écran sans le faire basculer. Seulement si la moitié haute a de quoi
+    // montrer une carte. Hauteurs dans l'onglet, la charnière étant donnée dans la fenêtre.
+    val posture = LocalFoldPosture.current
+    val tabletop = (posture as? FoldPosture.Tabletop)?.let { hinge ->
+        with(density) {
+            val top = (hinge.hingeTopPx - tabTopPx).toDp()
+            val bottom = (hinge.hingeBottomPx - tabTopPx).toDp()
+            if (top >= TABLETOP_MIN_MAP_HEIGHT) top to bottom else null
+        }
+    }
+    // Le bandeau des tracés masqués passe sous la carte de statistiques ; à moitié plié,
+    // elle n'est plus sur la carte, et il remonte en haut de celle-ci.
+    val zoomBannerTop = if (tabletop != null) 12.dp else with(density) { statsCardHeightPx.toDp() } + 36.dp
 
     val startNew = {
         viewModel.startRecording(context, context.getString(R.string.track_new_name), "Parcours")
@@ -274,7 +293,8 @@ fun TrackingTab(
     ) {
         MapViewContainer(
             points = livePoints,
-            modifier = Modifier.fillMaxSize(),
+            modifier = (if (tabletop != null) Modifier.fillMaxWidth().height(tabletop.first) else Modifier.fillMaxSize())
+                .testTag("tracking_map"),
             isInteractivityEnabled = true,
             recenterTrigger = recenterTrigger,
             currentUserLocation = currentUserLocation,
@@ -309,9 +329,14 @@ fun TrackingTab(
             Column(
                 horizontalAlignment = Alignment.End,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(start = 20.dp, end = 20.dp, top = 24.dp)
+                    // Sur tablette, le bandeau ne traverse plus l'écran : 600 dp au plus,
+                    // centré (le bandeau des tracés masqués le suit, voir MapViewContainer).
+                    .readableWidth(StatsPanelMaxWidth + 40.dp)
+                    // À moitié plié, juste sous la charnière ; sinon en haut de la carte.
+                    .then(
+                        if (tabletop != null) Modifier.padding(start = 20.dp, end = 20.dp, top = tabletop.second + 16.dp)
+                        else Modifier.statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 24.dp)
+                    )
             ) {
                 Box(
                     modifier = Modifier
@@ -882,6 +907,9 @@ private fun RecordingControls(
 
 /** Le groupe des outils de la carte déplié : la loupe (48 dp), 16 dp, la flèche (40 dp). */
 private val MAP_TOOLS_EXPANDED_HEIGHT = 104.dp
+
+/** En mode Flex, la moitié haute doit pouvoir montrer une carte ; sinon, rien ne change. */
+private val TABLETOP_MIN_MAP_HEIGHT = 160.dp
 
 /** La flèche qui déplie les outils de la carte, en bas de leur groupe. */
 private val MAP_TOOLS_TOGGLE_SIZE = 40.dp

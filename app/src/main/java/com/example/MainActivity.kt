@@ -8,7 +8,21 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.window.layout.FoldingFeature
+import androidx.window.layout.WindowInfoTracker
+import com.example.ui.component.FoldPosture
+import com.example.ui.component.LocalFoldPosture
 import com.example.ui.component.logTouches
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import com.example.ui.screen.MainScreen
 import com.example.util.DebugLog
 import com.example.ui.theme.MyApplicationTheme
@@ -96,15 +110,50 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent {
-            MyApplicationTheme {
-                MainScreen(
-                    viewModel = trackViewModel,
-                    // Chaque toucher, et ce qu'il a touché, va au journal de débogage.
-                    modifier = Modifier.fillMaxSize().logTouches("écran principal")
-                )
+            // Posture d'un pliant (Galaxy Flip ou Fold à moitié plié) : mode Flex d'Enregistrer.
+            val posture by remember { foldPostures() }.collectAsState(initial = FoldPosture.Flat)
+            CompositionLocalProvider(LocalFoldPosture provides posture) {
+                MyApplicationTheme {
+                    MainScreen(
+                        viewModel = trackViewModel,
+                        // Chaque toucher, et ce qu'il a touché, va au journal de débogage.
+                        modifier = Modifier.fillMaxSize().logTouches("écran principal")
+                    )
+                }
             }
         }
     }
+
+    /**
+     * Posture du pliant, d'après Jetpack WindowManager : « sur table » quand la charnière,
+     * horizontale, est à moitié pliée, à plat sinon. Jamais d'erreur : un téléphone
+     * ordinaire, ou un système sans les extensions de fenêtre, reste à plat.
+     */
+    private fun foldPostures(): Flow<FoldPosture> =
+        runCatching { WindowInfoTracker.getOrCreate(this).windowLayoutInfo(this) }
+            .onFailure { DebugLog.w("Pliant", "Posture illisible", it) }
+            .getOrNull()
+            ?.map { info ->
+                info.displayFeatures.filterIsInstance<FoldingFeature>()
+                    .firstOrNull {
+                        it.state == FoldingFeature.State.HALF_OPENED &&
+                            it.orientation == FoldingFeature.Orientation.HORIZONTAL
+                    }
+                    ?.let { FoldPosture.Tabletop(it.bounds.top, it.bounds.bottom) }
+                    ?: FoldPosture.Flat
+            }
+            ?.distinctUntilChanged()
+            ?.onEach { posture ->
+                DebugLog.i(
+                    "Pliant",
+                    when (posture) {
+                        is FoldPosture.Tabletop -> "Posé à moitié plié : charnière de ${posture.hingeTopPx} à ${posture.hingeBottomPx} px"
+                        FoldPosture.Flat -> "À plat"
+                    }
+                )
+            }
+            ?.catch { DebugLog.w("Pliant", "Posture interrompue", it); emit(FoldPosture.Flat) }
+            ?: flowOf(FoldPosture.Flat)
 }
 
 /**

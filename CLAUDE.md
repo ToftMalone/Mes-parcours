@@ -33,7 +33,8 @@ toutes les données restent sur l'appareil.
 ## Pile technique
 
 Kotlin 2.2.10 · Jetpack Compose + Material 3 (palette fixe, voir « Refonte de l'interface ») ·
-Room 2.7 (KSP) · osmdroid · play-services-location · AGP 9.1.1 · Java 11 ·
+Room 2.7 (KSP) · osmdroid · play-services-location · Jetpack WindowManager (posture des
+pliants, voir « Tablettes et pliants ») · AGP 9.1.1 · Java 11 ·
 minSdk 24 / targetSdk 36 / compileSdk 36.1
 
 ## Commandes
@@ -1308,10 +1309,13 @@ près, avant et après). Il a refusé de rapprocher le dock du bas dans une fen�
 - **Les côtés de l'écran** : en paysage, la barre de navigation à trois boutons et le
   trou de l'appareil photo se mettent sur le côté ; l'historique s'en écarte
   (`SideInsets`). Les autres onglets ne le font pas encore.
+- **La fiche d'un parcours**, corrigée seulement avec « Tablettes et pliants » : en écran
+  partagé, sa carte de 340 dp repoussait tout le tiroir des chiffres sous les boutons ;
+  en paysage, elle se met désormais à côté des chiffres.
 
-`FenetreBasseTest` verrouille : dix tests en écran partagé et en paysage, dont neuf
-échouent sur le code d'avant ; le dixième vérifie qu'un Pixel 8 en portrait garde la
-disposition d'avant. **Deux pièges de mesure** : l'étiquette `bottom_nav_bar` est posée
+`FenetreBasseTest` verrouille : onze tests en écran partagé et en paysage, dont dix
+échouent sur le code d'avant (celui de la fiche, sur le code d'avant « Tablettes et
+pliants ») ; le onzième vérifie qu'un Pixel 8 en portrait garde la disposition d'avant. **Deux pièges de mesure** : l'étiquette `bottom_nav_bar` est posée
 sous la marge intérieure de 8 dp du dock (le test l'élargit), et `boundsInRoot` rogne un
 élément à ses parents — l'écran vide écrasé y paraissait en place ; le test mesure
 `positionInRoot` et la taille.
@@ -1322,11 +1326,115 @@ sous la marge intérieure de 8 dp du dock (le test l'élargit), et `boundsInRoot
 (paysage). Cinq ou six de ses tests échouent alors sans qu'il y ait de défaut : ils
 touchent un élément caché derrière le dock à cette taille (outils, troisième parcours).
 
+## Tablettes et pliants
+
+Demandé par l'auteur après la 2.6 : « travailler l'interface aux tablettes, mais aussi aux
+téléphones pliants (Galaxy Fold et Fold Ultra, mais aussi les Flip) ». L'application a
+d'abord été photographiée sur sept profils — écran extérieur du Fold (344 × 882 dp), Fold
+ouvert (690 × 829 dp) et ouvert à l'horizontale (829 × 690 dp), couvercle du Flip
+(360 × 374 dp) et Flip ouvert (411 × 1006 dp), tablette (800 × 1280 dp) dans les deux
+sens — et recréée en plein usage : sept défauts, tous corrigés à sa demande. **Rien ne
+change sur un téléphone en portrait** (captures Pixel 8 comparées au pixel près, avant et
+après). Pas proposé : une barre de navigation latérale à la place du dock sur grand écran.
+**Le dock reste**, mêmes tailles et même marge partout.
+
+1. **Plier, déplier, partager l'écran ne recrée plus l'activité.** Passer de l'écran
+   extérieur du Fold à l'écran intérieur change la taille **et la plus petite largeur** de
+   l'écran ; `configChanges` ne déclarait que `orientation|screenSize`, si bien qu'Android
+   recréait l'activité : retour sur Enregistrer, fiche et outil refermés, points posés sur
+   la carte d'un outil perdus. `smallestScreenSize|screenLayout` s'y ajoutent, et Compose
+   suit la nouvelle taille de lui-même. Pour les recréations qui restent (thème d'Android
+   changé, processus tué en arrière-plan puis rouvert…), l'onglet, la fiche ouverte,
+   l'outil ouvert et ses parcours choisis sont en `rememberSaveable` (`MainScreen`,
+   `ToolsTab` ; `IdSetSaver` pour la sélection de la fusion). Ce qui est posé sur la carte
+   d'un outil (bornes, points dessinés) n'y survit pas.
+2. **Chiffres rognés dans les cartes de l'historique** sur l'écran extérieur du Fold : le
+   dénivelé s'arrêtait à « 38 » pour « 386 m ». Distance, durée et dénivelé sont dans un
+   `FlowRow` : ce qui ne tient pas passe à la ligne.
+3. **« Reprendre la trace » coupé en « Reprendre la »** sur le couvercle du Flip et dans la
+   fiche à deux colonnes : `BottomAction` mesure son libellé (`rememberTextMeasurer`) et
+   prend son `shortText` (« Reprendre ») s'il ne tient pas. Un téléphone garde le libellé
+   entier.
+4. **Largeur de lecture** (`ui/component/AdaptiveLayout.kt`) : au-delà de 720 dp
+   (`ReadableWidth`), historique, outils, réglages (« Nouveautés » et « À propos »
+   compris) et accueil se resserrent au milieu — `Modifier.readableWidth()`, posé après le
+   `verticalScroll` pour que la page défile sur toute la largeur ; la liste de
+   l'historique par une marge (`readableInset`), son en-tête défilant avec elle. Le
+   bandeau des statistiques d'Enregistrer s'arrête à 600 dp (`StatsPanelMaxWidth`), le
+   bandeau des tracés masqués aussi, aligné sous lui. Vaut pour une tablette, le Fold
+   ouvert à l'horizontale et un téléphone couché (environ 900 dp) ; pas pour un téléphone
+   en portrait ni pour le Fold ouvert à la verticale (690 dp).
+5. **La fiche à l'horizontale** (`DetailView`, dès 600 dp de large et plus large que
+   haute) : la carte à gauche sur toute la hauteur, le tiroir des chiffres à droite (45 %
+   de la largeur, de 360 à 520 dp), qui la recouvre de 32 dp comme il la recouvre par le
+   haut à la verticale, ses boutons en bas. Empilée, la carte prend 38 % de la hauteur, de
+   340 à 520 dp (un téléphone garde ses 340 dp, une tablette à la verticale l'agrandit ;
+   une fenêtre très basse la réduit, voir plus bas), et le tiroir se resserre à 720 dp. **La carte osmdroid est rognée à ses bords**
+   (`clipToBounds` sur l'`AndroidView` de `MapViewContainer`) : elle dessine des tuiles
+   entières, qui débordaient sous le dock sur la capture de la fiche à l'horizontale et
+   sous la charnière en mode Flex.
+6. **Liste et fiche côte à côte** (`MainScreen`, onglet Historique, écran d'au moins 840 dp
+   de large et 600 dp de haut : une tablette à l'horizontale, pas un téléphone couché, trop
+   bas) : la liste garde 400 dp (`HISTORY_PANE_WIDTH`), la fiche du parcours touché s'ouvre
+   à droite dans un volet aux coins arrondis (`HistoryDetailPane`), sous la barre d'état et
+   au-dessus du dock ; un autre parcours la remplace en fondu, et sans parcours le volet
+   invite à en choisir un. Retour, ou la flèche de la fiche, referme le volet sans quitter
+   l'historique. Ni transformation de la carte en fiche (`containerFor` reste nul), ni
+   retour prédictif dans le volet. Tourner la tablette garde la fiche ouverte : en
+   portrait, elle recouvre les onglets comme sur un téléphone. Une fiche ouverte ailleurs
+   (outil, fin d'un enregistrement) recouvre toujours les onglets.
+7. **Mode Flex** (Galaxy Flip ou Fold posé à moitié plié, charnière à l'horizontale) :
+   Enregistrer met la carte sur la moitié haute, la carte de statistiques et les boutons sur
+   la moitié basse, celle qu'on touche sans faire basculer l'écran. La posture vient de
+   Jetpack WindowManager (`androidx.window` 1.5.1, `MainActivity.foldPostures` : un
+   `FoldingFeature` à moitié plié et horizontal), publiée par `LocalFoldPosture`
+   (`ui/component/FoldPosture.kt`) avec la charnière en pixels de la fenêtre, que
+   `TrackingTab` ramène dans son propre repère. Seulement si la moitié haute fait au moins
+   160 dp (`TABLETOP_MIN_MAP_HEIGHT`). Un téléphone ordinaire, ou un système sans les
+   extensions de fenêtre, reste « à plat », sans erreur. Journal : étiquette « Pliant »
+   (« Posé à moitié plié : charnière de … à … px », « À plat »). La fiche et les outils
+   ne suivent pas la charnière. **Nouvelle dépendance, donc vérifiée** : ses empreintes
+   sont dans `verification-metadata.xml`, recoupées avec celles de dl.google.com.
+
+**Trouvé en vérifiant, hors des sept points : la fiche dans une fenêtre très basse.** Sur
+le couvercle du Flip (282 dp de page au-dessus du dock), comme déjà en écran partagé, la
+carte de 340 dp repoussait tout le tiroir des chiffres sous les boutons : la fiche ne
+montrait que la carte et « Reprendre » / « Exporter », sans rien à faire défiler. La carte
+cède désormais la place (`DRAWER_MIN_VISIBLE`) : le tiroir montre au moins 120 dp
+au-dessus des boutons, la carte garde au moins 112 dp. Seule une page de moins de 516 dp
+est concernée ; celle d'un téléphone actuel en portrait dépasse 600 dp.
+
+`PliageTest` (4) et `TablettesPliantsTest` (9) verrouillent, avec le test de la fiche de
+`FenetreBasseTest` ; tous échouent sur le code d'avant, sauf celui qui vérifie qu'un
+téléphone garde « Reprendre la trace » entier.
+Déplier se simule par `Robolectric.buildActivity`, `RuntimeEnvironment.setQualifiers` puis
+`configurationChange()`, qui respecte les `configChanges` du manifeste ; une recréation
+par `ActivityScenario.recreate()` ; la posture en fournissant
+`LocalFoldPosture provides FoldPosture.Tabletop(…)`, sans l'outillage de test de
+WindowManager. `ScreensScreenshotTest` photographie les volets de la tablette
+(`tablette_deux_volets`), la fiche du Fold à l'horizontale (`detail_fold_horizontal`) et le
+mode Flex du Flip (`enregistrer_mode_flex`) et du Fold tenu à l'horizontale
+(`enregistrer_mode_flex_fold`), chacun avec son propre `@Config`.
+
+**Photographier ces tailles**, comme pour la fenêtre basse, en remplaçant les `qualifiers`
+de `ScreensScreenshotTest` : `w344dp-h882dp-normal-long-notround-any-port-420dpi-keyshidden-nonav`
+(écran extérieur du Fold), `w690dp-h829dp-large-notlong-notround-any-port-420dpi-keyshidden-nonav`
+(Fold ouvert ; `w829dp-h690dp-large-notlong-notround-any-land-…` à l'horizontale),
+`w360dp-h374dp-normal-notlong-notround-any-port-xhdpi-keyshidden-nonav` (couvercle du Flip),
+`w411dp-h1006dp-normal-long-notround-any-port-420dpi-keyshidden-nonav` (Flip ouvert),
+`w800dp-h1280dp-xlarge-notlong-notround-any-port-xhdpi-keyshidden-nonav` (tablette ;
+`w1280dp-h800dp-xlarge-notlong-notround-any-land-…` à l'horizontale). Comme en fenêtre
+basse, quelques tests y échouent sans défaut : ils touchent un élément caché sous le dock
+ou hors de l'écran (Fold à l'horizontale : la carte « Prolonger » du menu des outils ;
+couvercle du Flip : « Nettoyer » et « Prolonger », le menu du troisième parcours, les
+boutons de la feuille « Apparence du tracé »).
+
 ## État actuel
 
 - `assembleDebug` et `testDebugUnitTest` passent.
-- 287 tests unitaires en 32 suites : `ScreensScreenshotTest` (43, captures seules —
-  voir « Refonte de l'interface »), `InterfaceRegressionTest` (6), `FenetreBasseTest` (10), `SplashScreenTest` (2), `Iso8601Test` (16), `UpdateManifestTest` (16),
+- 305 tests unitaires en 34 suites : `ScreensScreenshotTest` (47, captures seules —
+  voir « Refonte de l'interface »), `InterfaceRegressionTest` (6), `FenetreBasseTest` (11),
+  `PliageTest` (4), `TablettesPliantsTest` (9), `SplashScreenTest` (2), `Iso8601Test` (16), `UpdateManifestTest` (16),
   `CleanTrackTest` (15), `SplitTrackTest` (14), `CutPortionTest` (19), `ExtendTrackTest` (8), `TrashTest` (11), `DebugLogTest` (5), `TouchLogTest` (2), `BearingTest` (10),
   `SolarTimesTest` (9), `KmlColorTest` (8), `AltitudeSmootherTest` (7), `KmlExportTest` (16), `KmlRoundTripTest` (7),
   `RecordingGuardsTest` (7), `KmlStyleTableTest` (8), `TrackSegmentsTest` (7),

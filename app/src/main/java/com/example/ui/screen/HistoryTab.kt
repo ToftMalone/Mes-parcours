@@ -120,6 +120,8 @@ import com.example.data.model.Track
 import com.example.ui.component.DockBottomMargin
 import com.example.ui.component.DockHeight
 import com.example.ui.component.spaceBesideDock
+import com.example.ui.component.ReadableWidth
+import com.example.ui.component.readableInset
 import com.example.ui.component.TrackThicknessControl
 import com.example.ui.component.BackgroundMotif
 import com.example.ui.component.CookieShape
@@ -287,6 +289,9 @@ fun HistoryTab(
         // recouvrait, menu ⋮ compris. L'en-tête y défile avec la liste, et l'import quitte
         // le dessus de la liste (voir ImportPlace).
         val short = maxHeight < SHORT_HISTORY_HEIGHT
+        // Sur tablette, la page se resserre au milieu (voir ReadableWidth) ; la liste défile
+        // toujours sur toute la largeur.
+        val side = readableInset(maxWidth)
         val besideRoom = importRoomBesideDock(maxWidth)
         val fabWidth = importFabWidth()
         val importPlace = when {
@@ -451,7 +456,7 @@ fun HistoryTab(
         ) {
             if (!short) {
                 Spacer(modifier = Modifier.height(contentPadding.calculateTopPadding()))
-                header()
+                Column(Modifier.padding(horizontal = side)) { header() }
             }
 
             Box(modifier = Modifier.weight(1f)) {
@@ -463,7 +468,7 @@ fun HistoryTab(
                                 .verticalScroll(rememberScrollState())
                         ) {
                             Spacer(modifier = Modifier.height(contentPadding.calculateTopPadding()))
-                            header()
+                            Column(Modifier.padding(horizontal = side)) { header() }
                             CategoryEmptyState(
                                 category = selectedCategory,
                                 onAction = emptyAction,
@@ -476,13 +481,15 @@ fun HistoryTab(
                         CategoryEmptyState(
                             category = selectedCategory,
                             onAction = emptyAction,
-                            modifier = Modifier.padding(bottom = contentPadding.calculateBottomPadding())
+                            modifier = Modifier.padding(start = side, end = side, bottom = contentPadding.calculateBottomPadding())
                         )
                     }
                 } else {
                     LazyColumn(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(
+                            start = side,
+                            end = side,
                             top = if (short) contentPadding.calculateTopPadding() else 0.dp,
                             bottom = listBottom
                         ),
@@ -527,6 +534,7 @@ fun HistoryTab(
             fromTop = short,
             modifier = Modifier
                 .align(if (short) Alignment.TopCenter else Alignment.BottomCenter)
+                .widthIn(max = ReadableWidth)
                 .windowInsetsPadding(SideInsets)
                 .padding(
                     start = 16.dp,
@@ -1001,7 +1009,12 @@ fun TrackHistoryCard(
                 maxLines = 1,
                 modifier = Modifier.padding(top = 2.dp)
             )
-            Row(
+            // Un chiffre qui ne tient plus passe à la ligne. Dans une rangée, le dernier
+            // prenait la place restante et se faisait couper : « 38 » au lieu de « 386 m »
+            // sur l'écran extérieur d'un Galaxy Fold (344 dp), l'unité perdue à 360 dp.
+            // Tant que tout tient, la disposition est celle d'une rangée.
+            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+            androidx.compose.foundation.layout.FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.padding(top = 6.dp)
             ) {

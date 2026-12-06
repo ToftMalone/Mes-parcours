@@ -186,6 +186,8 @@
     <string name="track_subtitle_merged">Fusionné · %1$s</string>
     <string name="track_subtitle_imported">Importé · %1$s</string>
     <string name="history_import_fab">Importer GPX / KML</string>
+    <string name="history_pane_empty_title">Choisissez un parcours</string>
+    <string name="history_pane_empty_body">Sa carte et ses chiffres s\'afficheront ici, à côté de la liste.</string>
     <string name="empty_recorded_title">Votre première sortie vous attend</string>
     <string name="empty_recorded_body">Lancez un enregistrement : distance, vitesse et dénivelé s\'afficheront ici dès votre retour.</string>
     <string name="empty_recorded_button">Démarrer un enregistrement</string>

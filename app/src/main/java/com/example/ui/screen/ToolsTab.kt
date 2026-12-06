@@ -1,5 +1,6 @@
 package com.example.ui.screen
 
+import com.example.ui.component.readableWidth
 import androidx.annotation.StringRes
 import com.example.R
 import androidx.compose.ui.res.stringResource
@@ -83,6 +84,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -165,7 +167,8 @@ fun ToolsTab(
     onInToolChanged: (Boolean) -> Unit = {},
     onOpenHistory: () -> Unit = {}
 ) {
-    var openTool by remember { mutableStateOf<Tool?>(null) }
+    // Gardé si l'activité est recréée (voir MainScreen) : l'outil reste ouvert.
+    var openTool by rememberSaveable { mutableStateOf<Tool?>(null) }
     LaunchedEffect(openTool) { com.example.util.DebugLog.i("Écran", "Outil ouvert : ${openTool ?: "aucun (liste des outils)"}") }
 
     LaunchedEffect(openTool) { onInToolChanged(openTool != null) }
@@ -216,6 +219,8 @@ private fun ToolsMenu(
             .fillMaxSize()
             .background(colors.background)
             .verticalScroll(rememberScrollState())
+            // Sur tablette, la liste se resserre au milieu ; elle défile toujours partout.
+            .readableWidth()
             .padding(top = contentPadding.calculateTopPadding() + 20.dp, bottom = contentPadding.calculateBottomPadding() + 16.dp)
             .padding(horizontal = 16.dp)
             .testTag("tools_tab")
@@ -325,6 +330,12 @@ private fun ToolMenuEntry(
         Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+
+/** Une sélection de parcours, gardée si l'activité est recréée : un tableau d'identifiants. */
+private val IdSetSaver = androidx.compose.runtime.saveable.Saver<androidx.compose.runtime.MutableState<Set<Long>>, LongArray>(
+    save = { it.value.toLongArray() },
+    restore = { androidx.compose.runtime.mutableStateOf(it.toSet()) }
+)
 
 /**
  * Le geste de chaque outil, joué par son icône : la fusion fait un bond, les ciseaux
@@ -442,6 +453,9 @@ private fun ToolScaffold(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            // Sur tablette, l'outil entier (en-tête, réglages, carte, bouton) tient dans
+            // une colonne centrée, au lieu de s'étirer d'un bord à l'autre.
+            .readableWidth()
             .testTag(screenTag)
     ) {
         Row(
@@ -973,7 +987,7 @@ private fun MergeTracksTool(
     val messenger = LocalAppMessenger.current
     val tracks by viewModel.allTracks.collectAsState()
 
-    var selectedSourceIds by remember { mutableStateOf(emptySet<Long>()) }
+    var selectedSourceIds by rememberSaveable(saver = IdSetSaver) { mutableStateOf(emptySet<Long>()) }
     var mergedName by remember { mutableStateOf("") }
     var phase by remember { mutableStateOf<ToolPhase>(ToolPhase.Form) }
 
@@ -1199,7 +1213,7 @@ private fun SplitTrackTool(
     val tracks by viewModel.allTracks.collectAsState()
     val eligibleTracks = tracks.filter { !it.isRecording }.sortedByDescending { it.startTime }
 
-    var selectedTrackId by remember { mutableStateOf<Long?>(null) }
+    var selectedTrackId by rememberSaveable { mutableStateOf<Long?>(null) }
     val selectedTrack = eligibleTracks.find { it.id == selectedTrackId } ?: eligibleTracks.firstOrNull()
 
     // « Par tronçon » a été retiré à la demande de l'auteur : on découpe sur la carte, ou
@@ -1699,7 +1713,7 @@ private fun CleanTrackTool(
     val tracks by viewModel.allTracks.collectAsState()
     val eligibleTracks = tracks.filter { !it.isRecording }.sortedByDescending { it.startTime }
 
-    var selectedTrackId by remember { mutableStateOf<Long?>(null) }
+    var selectedTrackId by rememberSaveable { mutableStateOf<Long?>(null) }
     val selectedTrack = eligibleTracks.find { it.id == selectedTrackId } ?: eligibleTracks.firstOrNull()
 
     var thresholdIndex by remember { mutableIntStateOf(CLEAN_DEFAULT_INDEX) }
@@ -1871,7 +1885,7 @@ private fun ExtendTrackTool(
     val tracks by viewModel.allTracks.collectAsState()
     val eligibleTracks = tracks.filter { !it.isRecording }.sortedByDescending { it.startTime }
 
-    var selectedTrackId by remember { mutableStateOf<Long?>(null) }
+    var selectedTrackId by rememberSaveable { mutableStateOf<Long?>(null) }
     val selectedTrack = eligibleTracks.find { it.id == selectedTrackId } ?: eligibleTracks.firstOrNull()
 
     // Le point d'où l'on prolonge, choisi d'un appui n'importe où sur le tracé : plus de

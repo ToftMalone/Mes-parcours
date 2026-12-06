@@ -2,6 +2,7 @@
 
 package com.example.ui.screen
 
+import com.example.ui.component.readableWidth
 import com.example.util.FormatUtils
 import android.content.Context
 import com.example.R
@@ -182,6 +183,8 @@ private fun SettingsMain(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .verticalScroll(rememberScrollState())
+            // Sur tablette, les réglages se resserrent au milieu ; la page défile partout.
+            .readableWidth()
             .padding(top = contentPadding.calculateTopPadding() + 20.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp)
             .padding(horizontal = 16.dp)
             .testTag("settings_screen_root")
@@ -1249,6 +1252,7 @@ private fun ChangelogPage(availableUpdate: AvailableUpdate?, onBack: () -> Unit,
             .fillMaxSize()
             .background(colors.background)
             .verticalScroll(rememberScrollState())
+            .readableWidth()
             .statusBarsPadding()
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 40.dp)
             .testTag("release_notes_dialog")
@@ -1392,6 +1396,7 @@ private fun AboutPage(onBack: () -> Unit, modifier: Modifier = Modifier) {
             .fillMaxSize()
             .background(colors.background)
             .verticalScroll(rememberScrollState())
+            .readableWidth()
             .statusBarsPadding()
             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 40.dp)
             .testTag("about_page")

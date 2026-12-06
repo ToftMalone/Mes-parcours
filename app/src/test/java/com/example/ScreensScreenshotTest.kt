@@ -562,4 +562,77 @@ class ScreensScreenshotTest {
         waitForTag("resume_picker_cancel")
         shoot("enregistrer_reprise", false)
     }
+
+    // ------------------------------------------------------------ Tablettes et pliants
+
+    /** Tablette tenue à l'horizontale : la fiche s'ouvre à côté de la liste. */
+    @Config(qualifiers = "w1280dp-h800dp-xlarge-notlong-notround-any-land-xhdpi-keyshidden-nonav")
+    @Test fun tablette_deux_volets() {
+        seed(); preloadTracks()
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(
+            android.Manifest.permission.ACCESS_FINE_LOCATION,
+            android.Manifest.permission.ACCESS_COARSE_LOCATION,
+            android.Manifest.permission.ACCESS_BACKGROUND_LOCATION,
+            android.Manifest.permission.POST_NOTIFICATIONS
+        )
+        com.example.util.OnboardingPreferences.setCompleted(app)
+        compose.setContent {
+            MyApplicationTheme(darkTheme = false) { com.example.ui.screen.MainScreen(viewModel = viewModel) }
+        }
+        waitForTag("tab_button_history")
+        compose.onNodeWithTag("tab_button_history").performClick()
+        waitForTag("track_card_1")
+        compose.onNodeWithTag("track_card_1").performClick()
+        waitForTag("altitude_profile")
+        shoot("tablette_deux_volets", false)
+    }
+
+    /** Galaxy Fold ouvert à l'horizontale : la carte à gauche, les chiffres à droite. */
+    @Config(qualifiers = "w829dp-h690dp-large-notlong-notround-any-land-420dpi-keyshidden-nonav")
+    @Test fun detail_fold_horizontal() { seed(); detail(1, false); waitForTag("altitude_profile"); shoot("detail_fold_horizontal", false) }
+
+    /** Galaxy Flip posé à moitié plié (mode Flex) : la carte en haut, le reste en bas. */
+    @Config(qualifiers = "w411dp-h1006dp-normal-long-notround-any-port-420dpi-keyshidden-nonav")
+    @Test fun enregistrer_mode_flex() {
+        startLive(false)
+        repository.updateGpsStatus(com.example.data.model.GpsStatus.FOUND)
+        repository.updateGpsAccuracy(4f)
+        repository.updateAltitude(com.example.util.AltitudeFix(184.0, 3f))
+        val density = ApplicationProvider.getApplicationContext<Context>().resources.displayMetrics.density
+        val hinge = com.example.ui.component.FoldPosture.Tabletop((499 * density).toInt(), (507 * density).toInt())
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(com.example.ui.component.LocalFoldPosture provides hinge) {
+                MyApplicationTheme(darkTheme = false) {
+                    Docked("enregistrer") { m ->
+                        TrackingTab(viewModel = viewModel, hasLocationPermission = true, onRequestPermission = {}, modifier = m)
+                    }
+                }
+            }
+        }
+        waitForTag("stop_fab")
+        shoot("enregistrer_mode_flex", false)
+    }
+
+    /** Galaxy Fold ouvert, tenu à l'horizontale et posé à moitié plié : charnière au milieu. */
+    @Config(qualifiers = "w829dp-h690dp-large-notlong-notround-any-land-420dpi-keyshidden-nonav")
+    @Test fun enregistrer_mode_flex_fold() {
+        startLive(false)
+        repository.updateGpsStatus(com.example.data.model.GpsStatus.FOUND)
+        repository.updateGpsAccuracy(4f)
+        repository.updateAltitude(com.example.util.AltitudeFix(184.0, 3f))
+        val density = ApplicationProvider.getApplicationContext<Context>().resources.displayMetrics.density
+        val hinge = com.example.ui.component.FoldPosture.Tabletop((345 * density).toInt(), (345 * density).toInt())
+        compose.setContent {
+            androidx.compose.runtime.CompositionLocalProvider(com.example.ui.component.LocalFoldPosture provides hinge) {
+                MyApplicationTheme(darkTheme = false) {
+                    Docked("enregistrer") { m ->
+                        TrackingTab(viewModel = viewModel, hasLocationPermission = true, onRequestPermission = {}, modifier = m)
+                    }
+                }
+            }
+        }
+        waitForTag("stop_fab")
+        shoot("enregistrer_mode_flex_fold", false)
+    }
 }

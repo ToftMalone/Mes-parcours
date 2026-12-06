@@ -1,5 +1,7 @@
 package com.example.ui.screen
 
+import com.example.ui.component.readableWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import com.example.R
 import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -53,6 +55,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -99,6 +104,27 @@ import kotlinx.coroutines.delay
 /** Hauteur de la carte en tête de fiche ; le tiroir de statistiques la recouvre de 32 dp. */
 private val MAP_HEIGHT = 340.dp
 private val DRAWER_TOP = 308.dp
+
+/** Ce que le tiroir des chiffres empiète sur la carte (ses coins arrondis la laissent voir). */
+private val DRAWER_OVERLAP = MAP_HEIGHT - DRAWER_TOP
+
+/** Carte la plus haute sur une tablette tenue à la verticale. */
+private val MAP_MAX_HEIGHT = 520.dp
+
+/** En deçà, la fiche garde sa carte en haut même à l'horizontale. */
+private val SIDE_BY_SIDE_MIN_WIDTH = 600.dp
+
+/**
+ * Dans une fenêtre très basse (couvercle du Flip, écran partagé), la carte cède la place :
+ * le tiroir montre au moins [DRAWER_MIN_VISIBLE] au-dessus des boutons du bas
+ * ([ACTIONS_HEIGHT], marges comprises), la carte garde au moins [MAP_MIN_HEIGHT], de quoi
+ * poser le bouton retour. Avec ses 340 dp, elle repoussait tout le tiroir sous les
+ * boutons : ni titre ni chiffre, rien à faire défiler. Seule une page de moins de 516 dp
+ * est concernée ; celle d'un téléphone actuel en portrait dépasse 600 dp.
+ */
+private val DRAWER_MIN_VISIBLE = 120.dp
+private val ACTIONS_HEIGHT = 88.dp
+private val MAP_MIN_HEIGHT = 112.dp
 
 @Composable
 fun DetailView(
@@ -198,12 +224,24 @@ fun DetailView(
     launchGpx = { track?.let { gpxLauncher.launch(fileNameFor(it, ".gpx")) } }
     launchKml = { track?.let { kmlLauncher.launch(fileNameFor(it, ".kml")) } }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .testTag("detail_screen")
     ) {
+        // À l'horizontale (tablette, Galaxy Fold ouvert, téléphone couché), la carte prend
+        // la gauche sur toute la hauteur, les chiffres la droite. Empilés, la carte n'était
+        // qu'une bande, et sur le Fold les chiffres passaient sous les boutons.
+        val sideBySide = maxWidth >= SIDE_BY_SIDE_MIN_WIDTH && maxWidth > maxHeight
+        val drawerWidth = (maxWidth * 0.45f).coerceIn(360.dp, 520.dp)
+        // Empilés, la carte prend 38 % de la hauteur, entre 340 et 520 dp : un téléphone
+        // garde ses 340 dp (un Flip ouvert, très haut, gagne quelques dp), une tablette
+        // tenue à la verticale l'agrandit. Une fenêtre très basse la réduit (voir
+        // DRAWER_MIN_VISIBLE).
+        val mapHeight = (maxHeight * 0.38f).coerceIn(MAP_HEIGHT, MAP_MAX_HEIGHT)
+            .coerceAtMost(maxHeight - ACTIONS_HEIGHT - DRAWER_MIN_VISIBLE + DRAWER_OVERLAP)
+            .coerceAtLeast(MAP_MIN_HEIGHT)
         val currentTrack = track
         val trackColor = currentTrack?.let {
             Color(
@@ -226,8 +264,10 @@ fun DetailView(
         // ------------------------------------------------------------ Carte
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(MAP_HEIGHT)
+                .then(
+                    if (sideBySide) Modifier.fillMaxHeight().width(maxWidth - drawerWidth + DRAWER_OVERLAP)
+                    else Modifier.fillMaxWidth().height(mapHeight)
+                )
                 .background(MaterialTheme.colorScheme.surfaceContainer)
         ) {
             when {
@@ -251,7 +291,8 @@ fun DetailView(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .statusBarsPadding()
-                            .padding(top = 22.dp, end = 16.dp)
+                            // À côté des chiffres, la légende ne passe pas sous leur tiroir.
+                            .padding(top = 22.dp, end = if (sideBySide) 16.dp + DRAWER_OVERLAP else 16.dp)
                     ) {
                         LegendChip(stringResource(R.string.legend_start), MaterialTheme.colorScheme.primary)
                         LegendChip(
@@ -287,11 +328,19 @@ fun DetailView(
         // ------------------------------------------------- Tiroir de statistiques
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(top = DRAWER_TOP)
-                .clip(RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp))
+                .then(
+                    if (sideBySide) Modifier.align(Alignment.TopEnd).width(drawerWidth).fillMaxHeight()
+                    else Modifier.fillMaxSize().padding(top = mapHeight - DRAWER_OVERLAP)
+                )
+                .clip(
+                    if (sideBySide) RoundedCornerShape(topStart = 32.dp, bottomStart = 32.dp)
+                    else RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
+                )
                 .background(MaterialTheme.colorScheme.background)
                 .verticalScroll(rememberScrollState())
+                // À côté de la carte, le tiroir monte jusqu'en haut : sous la barre d'état.
+                // Empilé, sur tablette, il se resserre au milieu (voir ReadableWidth).
+                .then(if (sideBySide) Modifier.statusBarsPadding() else Modifier.readableWidth())
                 .padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 120.dp)
                 .navigationBarsPadding()
         ) {
@@ -319,10 +368,17 @@ fun DetailView(
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
+                    .then(
+                        if (sideBySide) {
+                            Modifier
+                                .align(Alignment.BottomEnd)
+                                .width(drawerWidth)
+                                .clip(RoundedCornerShape(bottomStart = 32.dp))
+                        } else Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    )
                     .background(MaterialTheme.colorScheme.background)
                     .navigationBarsPadding()
+                    .then(if (sideBySide) Modifier else Modifier.readableWidth())
                     .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp)
             ) {
                 val exportingId by viewModel.exportingTrackId.collectAsState()
@@ -352,6 +408,7 @@ fun DetailView(
                 if (!isCurrentRecording) {
                     BottomAction(
                         text = stringResource(R.string.detail_resume_track),
+                        shortText = stringResource(R.string.action_resume),
                         icon = Icons.Rounded.Route,
                         container = MaterialTheme.colorScheme.primary,
                         content = MaterialTheme.colorScheme.onPrimary,
@@ -763,7 +820,13 @@ private fun BottomAction(
     content: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    height: Dp = 60.dp
+    height: Dp = 60.dp,
+    /**
+     * Libellé de repli quand [text] ne tient pas sur une ligne : « Reprendre la trace »
+     * passait à la ligne dans un bouton de hauteur fixe, et l'on ne lisait que
+     * « Reprendre la » (écran extérieur d'un Galaxy Flip, 360 dp).
+     */
+    shortText: String? = null
 ) {
     val press = remember { MutableInteractionSource() }
     Surface(
@@ -774,13 +837,29 @@ private fun BottomAction(
         interactionSource = press,
         modifier = modifier.pressScale(press).height(height)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-            modifier = Modifier.padding(horizontal = 22.dp)
-        ) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
-            Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+        val style = MaterialTheme.typography.labelLarge
+        val row: @Composable (String) -> Unit = { label ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                modifier = Modifier.padding(horizontal = 22.dp)
+            ) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(24.dp))
+                Text(label, style = style, maxLines = 1)
+            }
+        }
+        if (shortText == null) {
+            row(text)
+        } else {
+            BoxWithConstraints(propagateMinConstraints = true) {
+                val measurer = rememberTextMeasurer()
+                val density = LocalDensity.current
+                val needed = remember(text, style, density) {
+                    with(density) { measurer.measure(text, style).size.width.toDp() }
+                }
+                // Marges, icône et écart : ce qu'il reste au libellé.
+                row(if (needed <= maxWidth - 22.dp * 2 - 24.dp - 8.dp) text else shortText)
+            }
         }
     }
 }
