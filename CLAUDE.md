@@ -1038,6 +1038,15 @@ changeait d'un coup :
   carte moins haute que son motif garde sa hauteur, un halo ne pousse pas le texte. Le
   badge carré de « Fusionnés » a un soleil plus grand (258 dp) : il dépassait des creux
   d'un cookie.
+- **Icônes du menu des outils** (`ToolBadge`, `ToolsTab.kt`), à sa demande aussi : la
+  forme de chaque badge tourne lentement, icône droite (souffle réduit à ±3 %, un badge
+  plein montrant tout son bord), sauf le carré arrondi de « Découper », qui se balance
+  de ±7° (`sway` d'`AnimatedMotif`) : un carré qui tourne paraît grossir à chaque quart
+  de tour. Et chaque icône joue le geste de son outil (`ToolGesture`) : bond de la
+  fusion, deux coups de ciseaux, balai qui pivote autour de la main, tracé qui s'étire.
+  Un outil toutes les 2 s, de haut en bas, chacun une fois toutes les 8 s ; le premier
+  attend la fin du changement d'onglet (600 ms). Au repos le reste du temps, et à
+  l'instant zéro (captures).
 - **Pas de motif sur « Enregistrer »**, ni sur un écran qui reste affiché des heures :
   un motif fait redessiner la fenêtre à chaque image tant qu'il est visible, et
   l'écran ne s'éteint jamais dans l'application (`FLAG_KEEP_SCREEN_ON`). Compose 1.7,

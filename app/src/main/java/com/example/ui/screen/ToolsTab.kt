@@ -96,8 +96,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -109,6 +111,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.model.Track
 import com.example.data.repository.TrackRepository
 import com.example.ui.component.MpTextButton
+import com.example.ui.component.AnimatedMotif
 import com.example.ui.component.BackgroundMotif
 import com.example.ui.component.CookieShape
 import com.example.ui.component.LocalAppMessenger
@@ -227,6 +230,8 @@ private fun ToolsMenu(
                 shape = CookieShape,
                 container = colors.primaryContainer,
                 content = colors.onPrimaryContainer,
+                gesture = ToolGesture.MERGE,
+                order = 0,
                 title = stringResource(R.string.tool_merge),
                 subtitle = stringResource(R.string.tool_merge_subtitle),
                 onClick = { onOpenTool(Tool.MERGE) },
@@ -237,6 +242,8 @@ private fun ToolsMenu(
                 shape = RoundedCornerShape(40),
                 container = colors.tertiaryContainer,
                 content = colors.onTertiaryContainer,
+                gesture = ToolGesture.CUT,
+                order = 1,
                 title = stringResource(R.string.tool_split),
                 subtitle = stringResource(R.string.tool_split_subtitle),
                 onClick = { onOpenTool(Tool.SPLIT) },
@@ -247,6 +254,8 @@ private fun ToolsMenu(
                 shape = CookieShape,
                 container = colors.tertiaryContainer,
                 content = colors.onTertiaryContainer,
+                gesture = ToolGesture.SWEEP,
+                order = 2,
                 title = stringResource(R.string.tool_clean),
                 subtitle = stringResource(R.string.tool_clean_subtitle),
                 onClick = { onOpenTool(Tool.CLEAN) },
@@ -257,6 +266,8 @@ private fun ToolsMenu(
                 shape = SunShape,
                 container = colors.primaryContainer,
                 content = colors.onPrimaryContainer,
+                gesture = ToolGesture.EXTEND,
+                order = 3,
                 title = stringResource(R.string.tool_extend),
                 subtitle = stringResource(R.string.tool_extend_subtitle),
                 onClick = { onOpenTool(Tool.EXTEND) },
@@ -272,6 +283,8 @@ private fun ToolMenuEntry(
     shape: Shape,
     container: Color,
     content: Color,
+    gesture: ToolGesture,
+    order: Int,
     title: String,
     subtitle: String,
     onClick: () -> Unit,
@@ -288,7 +301,7 @@ private fun ToolMenuEntry(
             .padding(20.dp)
             .testTag(testTag)
     ) {
-        ShapeBadge(icon = icon, containerColor = container, contentColor = content, shape = shape, size = 76.dp, iconSize = 34.dp)
+        ToolBadge(icon, shape, container, content, gesture, order)
         Column(modifier = Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp), color = MaterialTheme.colorScheme.onSurface)
             Text(
@@ -299,6 +312,94 @@ private fun ToolMenuEntry(
             )
         }
         Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/**
+ * Le geste de chaque outil, joué par son icône : la fusion fait un bond, les ciseaux
+ * coupent, le balai balaie, le tracé s'étire. [millis] : sa durée.
+ */
+private enum class ToolGesture(val millis: Int) { MERGE(600), CUT(700), SWEEP(900), EXTEND(700) }
+
+/** Un geste toutes les 8 s par outil, à 2 s d'écart d'un outil au suivant. */
+private const val GESTURE_CYCLE_MS = 8_000
+private const val GESTURE_STAGGER_MS = 2_000
+
+/** Le premier geste attend la fin du changement d'onglet. */
+private const val GESTURE_LEAD_MS = 600
+
+/**
+ * Badge d'un outil, animé à la demande de l'auteur (« les icônes des outils, on pourrait
+ * les animer ? ») : la forme tourne lentement, comme les motifs des cartes, l'icône
+ * restant droite ; et l'icône fait de temps en temps le geste de son outil, chacune à son
+ * tour, du haut vers le bas ([order]). Le reste du temps, elle ne bouge pas : quatre
+ * icônes qui s'agitent ensemble feraient un écran nerveux.
+ *
+ * Tout est lu dans `graphicsLayer`, au dessin. À l'instant zéro, rien n'a bougé : les
+ * captures montrent le menu de la maquette.
+ */
+@Composable
+private fun ToolBadge(
+    icon: ImageVector,
+    shape: Shape,
+    container: Color,
+    content: Color,
+    gesture: ToolGesture,
+    order: Int
+) {
+    val transition = rememberInfiniteTransition(label = "geste_outil")
+    val cycle = transition.animateFloat(
+        0f, 1f, infiniteRepeatable(tween(GESTURE_CYCLE_MS, easing = LinearEasing), RepeatMode.Restart), label = "geste_outil_cycle"
+    )
+    // Le cookie et le soleil tournent ; le carré arrondi de « Découper » se balance.
+    val radial = shape == CookieShape || shape == SunShape
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(76.dp)) {
+        // Sens alternés d'une ligne à l'autre, et des durées qui ne tombent jamais
+        // ensemble : les quatre formes ne tournent pas comme une seule.
+        AnimatedMotif(
+            shape = shape,
+            color = container,
+            modifier = Modifier.matchParentSize(),
+            clockwise = order % 2 == 0,
+            turnMillis = if (radial) 20_000 + order * 2_300 else 6_400,
+            breathMillis = 5_300 + order * 700,
+            breath = 0.03f,
+            sway = if (radial) null else 7f
+        )
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = content,
+            modifier = Modifier
+                .size(34.dp)
+                .graphicsLayer {
+                    // Temps propre à cet outil dans le cycle ; le geste en occupe le début.
+                    val raw = cycle.value * GESTURE_CYCLE_MS - GESTURE_LEAD_MS - order * GESTURE_STAGGER_MS
+                    val local = ((raw % GESTURE_CYCLE_MS) + GESTURE_CYCLE_MS) % GESTURE_CYCLE_MS
+                    val p = local / gesture.millis
+                    if (p >= 1f) return@graphicsLayer
+                    val pi = PI.toFloat()
+                    when (gesture) {
+                        ToolGesture.MERGE -> {
+                            val hop = sin(pi * p)
+                            translationY = -5.dp.toPx() * hop
+                            scaleX = 1f + 0.06f * hop
+                            scaleY = scaleX
+                        }
+                        // Deux coups de ciseaux, de moins en moins amples.
+                        ToolGesture.CUT -> rotationZ = -16f * sin(4f * pi * p) * (1f - p)
+                        // Le balai pivote autour de la main, en haut du manche.
+                        ToolGesture.SWEEP -> {
+                            transformOrigin = TransformOrigin(0.5f, 0.1f)
+                            rotationZ = 18f * sin(4f * pi * p) * (1f - p)
+                        }
+                        ToolGesture.EXTEND -> {
+                            scaleX = 1f + 0.16f * sin(pi * p)
+                            scaleY = scaleX
+                        }
+                    }
+                }
+        )
     }
 }
 

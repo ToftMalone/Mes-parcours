@@ -182,7 +182,11 @@ fun ShapeBadge(
  * il est celui de la maquette.
  *
  * Deux motifs d'une même carte prennent des sens et des durées différents ([clockwise],
- * [turnMillis], [breathMillis]), pour ne pas bouger d'un même bloc. Le souffle ne doit
+ * [turnMillis], [breathMillis]), pour ne pas bouger d'un même bloc. [breath] est
+ * l'amplitude du souffle : ±7 % pour un motif, moins pour un badge plein, dont le bord
+ * se voit en entier. Avec [sway], la forme se balance de ± ce nombre de degrés, sur
+ * [turnMillis], au lieu de tourner : un carré arrondi qui tourne semble grossir à chaque
+ * quart de tour, ses coins débordant de 8 %. Le souffle ne doit
  * pas tomber sur un multiple du passage d'un lobe (un huitième de tour pour le cookie,
  * un douzième pour le soleil) : le mouvement se répéterait à l'identique, mécanique.
  */
@@ -193,7 +197,9 @@ fun AnimatedMotif(
     modifier: Modifier = Modifier,
     clockwise: Boolean = true,
     turnMillis: Int = 24_000,
-    breathMillis: Int = 6_700
+    breathMillis: Int = 6_700,
+    breath: Float = 0.07f,
+    sway: Float? = null
 ) {
     val transition = androidx.compose.animation.core.rememberInfiniteTransition(label = "motif")
     val turn = transition.animateFloat(
@@ -206,7 +212,7 @@ fun AnimatedMotif(
     )
     // Phase du souffle, de 0 à 1 ; la taille en suit le sinus, donc part de la taille
     // exacte et ralentit d'elle-même aux extrêmes, sans à-coup au bouclage.
-    val breath = transition.animateFloat(
+    val phase = transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = androidx.compose.animation.core.infiniteRepeatable(
@@ -217,8 +223,8 @@ fun AnimatedMotif(
     Box(
         modifier = modifier
             .graphicsLayer {
-                rotationZ = turn.value
-                val scale = 1f + MOTIF_BREATH * sin(2f * PI.toFloat() * breath.value)
+                rotationZ = if (sway == null) turn.value else sway * sin(2f * PI.toFloat() * turn.value / 360f)
+                val scale = 1f + breath * sin(2f * PI.toFloat() * phase.value)
                 scaleX = scale
                 scaleY = scale
             }
@@ -226,8 +232,6 @@ fun AnimatedMotif(
     )
 }
 
-/** Amplitude du souffle d'un motif décoratif : sa taille varie de ±7 %. */
-private const val MOTIF_BREATH = 0.07f
 
 /**
  * [AnimatedMotif] posé dans une boîte sans compter dans sa taille : la boîte garde celle
