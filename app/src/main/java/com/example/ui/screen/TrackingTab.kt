@@ -300,6 +300,7 @@ fun TrackingTab(
             currentUserLocation = currentUserLocation,
             overlayTracks = selectedImportedPoints,
             isCurrentTracking = isTracking,
+            isPaused = isTracking && isPaused,
             zoomBannerTopPadding = zoomBannerTop,
             onZoomBannerBottom = { zoomBannerBottomPx = it },
             isAutoFollowActive = isAutoFollowActive,

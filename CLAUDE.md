@@ -1441,12 +1441,101 @@ ou hors de l'écran (Fold à l'horizontale : la carte « Prolonger » du menu de
 couvercle du Flip : « Nettoyer » et « Prolonger », le menu du troisième parcours, les
 boutons de la feuille « Apparence du tracé »).
 
+## La carte suit sans à-coups (après la 2.6)
+
+Rapporté par le père de l'auteur : « quand il se déplace, la carte se déplace de façon
+saccadée ; Waze, c'est fluide ». Filmé image par image avant toute correction, à 50 km/h au
+zoom 17 (positions lues sur la carte et ses repères, voir plus bas) : quatre défauts qui
+s'additionnaient.
+
+1. **La carte avançait par bonds d'une seconde.** Chaque position relançait
+   `controller.animateTo` : une animation d'osmdroid d'une seconde (`animationSpeedDefault`),
+   avec l'interpolateur par défaut d'un `ValueAnimator` (accélère puis freine). Partie
+   arrêtée, la carte s'arrêtait de nouveau juste avant la position suivante. Deux fois par
+   position en enregistrement : la position, puis le même point écrit en base une image plus
+   tard. Et osmdroid n'arrête pas l'animation en cours quand on en lance une autre (lu dans
+   son code : il appelle `onAnimationCancel` sur le nouvel écouteur, l'ancien `ValueAnimator`
+   continue) : les deux déplaçaient la carte à chaque image. Ce n'est pas un rejet silencieux
+   de l'appel, comme le supposait la 0.11.
+2. **Le point bleu sautait** d'environ 17 px à chaque position (34 px au zoom 18), puis la
+   carte le rattrapait.
+3. **Le mode Direction pivotait d'un bloc**, une dizaine de degrés une fois par seconde
+   dans un virage (`map.mapOrientation` posé dans le bloc `update`).
+4. **Chaque image de ces animations republiait la zone visible** (`onScroll` →
+   `reportViewport`, 222 fois en 14 s) : le ViewModel relisait les tracés affichés toutes les
+   demi-secondes (`sample`) et, pour un gros tracé (plus de 60 000 points, comme le KML Google
+   Earth du père), la carte les reconstruisait à chaque fois sur le fil principal. Le filtre
+   du sondage du suivi (`AUTO_FOLLOW_RELOAD_FRACTION`) était ainsi contourné. En plus, chaque
+   position reconstruisait tous les calques, trace en direct recopiée en entier comprise (le
+   défaut relevé dans « Rapidité et batterie de la 1.3 »).
+
+**Le correctif** (`ui/component/PositionGlide.kt`, `glideFrame` dans `MapViewContainer`) :
+
+- **Une boucle d'images** (`withFrameNanos`, réveillée par un canal à chaque position,
+  endormie dès que plus rien ne bouge : pas d'horloge permanente) fait glisser **en ligne
+  droite et à vitesse constante** la position affichée vers la dernière position reçue, en
+  1,25 fois l'intervalle moyen entre deux positions (`GLIDE_STRETCH`). À allure régulière,
+  chaque glissement relaie le précédent à la même vitesse, sans s'arrêter. Le point bleu (un
+  seul `Marker`, gardé d'une reconstruction à l'autre) et, en mode focus, la caméra
+  (`setExpectedCenter`) suivent cette position : le point reste au centre et la carte défile
+  dessous. Le cap glisse de même, par l'arc le plus court. Prix : un peu plus d'une position
+  de retard, qui ne se voit pas puisque carte et point bougent ensemble ; jamais plus loin
+  que la dernière position reçue (rien n'est deviné, aucun dépassement à l'arrêt). Au-delà de
+  300 m (tunnel, reprise), la position est posée sans glisser ; une position déjà atteinte
+  (téléphone posé) n'anime rien.
+- **La trace en direct s'arrête au point bleu** (`liveTrail`) : elle va jusqu'à
+  l'avant-dernière position, et un bout (`liveTail`) la relie au point, image après image.
+  Sans cela elle dépasserait le point de plusieurs dizaines de mètres en voiture. Pas de bout
+  en pause ni juste après une reprise (`pausedSinceLastPoint` ; `TrackingTab` passe
+  `isPaused`), ni vers un point qui ouvre un tronçon : la règle des tronçons est commune
+  (`startsNewSegment`, aussi dans `buildSegmentsFromPoints`).
+- **Une position ne reconstruit plus les calques.** La trace en direct reçoit ses nouveaux
+  points au bout de sa dernière polyligne (`extendLiveTrail`, `Polyline.addPoint`) ; tout
+  n'est refait que si la trace est remplacée, raccourcie ou restylée. Les repères ne
+  recopient plus toute la trace en `GeoPoint` pour en lire les deux bouts.
+- **Les déplacements du suivi ne republient plus la zone** (`programmaticMove`) : le sondage
+  du suivi s'en charge quand on s'est assez déplacé, au changement de zoom ou après 30° de
+  rotation (`AUTO_FOLLOW_RELOAD_TURN_DEGREES`). Un geste au doigt la republie toujours.
+- **« Localiser »** : la caméra rejoint le point bleu en 500 ms (`CATCH_UP_NANOS`, accélère
+  puis freine), puis s'y accroche ; au-delà de trois écrans, elle y saute. Le rattrapage est
+  demandé dans le bloc `update`, dans la même image que l'activation du suivi : laissé à
+  l'effet du recentrage, qui ne tourne qu'après, l'image d'entre-deux posait la caméra sur le
+  point d'un coup (trouvé par le test). Toucher la carte coupe le suivi aussitôt
+  (`MapState.following`), sans attendre la recomposition.
+- **Plus aucun `animateTo` pendant le suivi** : il se battrait avec la boucle d'images. Les
+  centrages initiaux, hors suivi, le gardent.
+
+Mesuré après correction, même scène : point bleu à moins de 1 px du centre, rotation de
+0,1° par image, aucune reconstruction des calques, zone publiée 0 à 2 fois au lieu de 222.
+`SuiviCarteTest` (9) verrouille, dont six tests qui échouent sur le code d'avant ;
+`PositionGlideTest` (8) le glissement lui-même. osmdroid pose la carte au pixel près : à
+faible vitesse elle avance d'un pixel toutes les quelques images, régulièrement.
+
+**Reste à voir sur le téléphone.** Une reconstruction des tracés affichés (14 à 29 ms sur
+ordinateur pour 44 000 points, donc plusieurs fois plus sur un téléphone) a encore lieu
+toutes les vingt à trente secondes en roulant, quand un gros tracé est à l'écran. Si ça
+accroche encore, demander le journal de débogage (lignes « Carte : calques redessinés … » et
+« Images ») avant de toucher au code ; la marche suivante serait de construire ces
+polylignes hors du fil principal.
+
+**Filmer le suivi en test** : `createAndroidComposeRule`, `waitForIdle` une fois la carte
+posée, **puis seulement** `mainClock.autoAdvance = false`, `ShadowChoreographer.setPaused(true)`
+et `setFrameDelay(16 ms)` : arrêter les images avant `setContent` bloque `waitForIdle` pour
+toujours (la mise en page attend une image qui ne vient pas). Avancer ensuite
+`mainClock.advanceTimeBy(16)` **et** `shadowOf(mainLooper).idleFor(16 ms)` à chaque image :
+le premier fait tourner les effets et la boucle d'images de Compose, le second les animations
+d'osmdroid (l'ancien suivi). `GraphicsMode.LEGACY` suffit pour lire positions et repères,
+900 images en quelques secondes ; `NATIVE` et `decorView.draw(Canvas)` pour de vraies
+images. Mesurer en coordonnées, pas en pixels de `toPixels` : la carte avance de moins d'un
+pixel par image.
+
 ## État actuel
 
 - `assembleDebug` et `testDebugUnitTest` passent.
-- 306 tests unitaires en 34 suites : `ScreensScreenshotTest` (47, captures seules —
+- 323 tests unitaires en 36 suites : `ScreensScreenshotTest` (47, captures seules —
   voir « Refonte de l'interface »), `InterfaceRegressionTest` (7), `FenetreBasseTest` (11),
-  `PliageTest` (4), `TablettesPliantsTest` (9), `SplashScreenTest` (2), `Iso8601Test` (16), `UpdateManifestTest` (16),
+  `PliageTest` (4), `TablettesPliantsTest` (9), `SuiviCarteTest` (9), `PositionGlideTest` (8),
+  `SplashScreenTest` (2), `Iso8601Test` (16), `UpdateManifestTest` (16),
   `CleanTrackTest` (15), `SplitTrackTest` (14), `CutPortionTest` (19), `ExtendTrackTest` (8), `TrashTest` (11), `DebugLogTest` (5), `TouchLogTest` (2), `BearingTest` (10),
   `SolarTimesTest` (9), `KmlColorTest` (8), `AltitudeSmootherTest` (7), `KmlExportTest` (16), `KmlRoundTripTest` (7),
   `RecordingGuardsTest` (7), `KmlStyleTableTest` (8), `TrackSegmentsTest` (7),
@@ -2119,7 +2208,10 @@ reconstruire tous les segments à partir de zéro. Plus délicat que la mise en 
 l'icône — il faut traiter correctement le cas où le nouveau point ouvre un tronçon
 (`isDiscontinuous`), qui doit démarrer un `Polyline` séparé plutôt que prolonger
 l'existant. Laissé pour une prochaine passe, à la demande explicite de l'auteur de ne
-traiter que l'icône pour l'instant.
+traiter que l'icône pour l'instant. **Corrigé après la 2.6**, avec la carte qui avançait par
+à-coups : la trace en direct s'allonge sur place (`extendLiveTrail`), une nouvelle
+polyligne à chaque rupture, et `_livePoints` n'a pas changé (voir « La carte suit sans
+à-coups »).
 
 **Non vérifiable en session web**, pour la même raison que l'audit batterie ci-dessus :
 Compose, aucun SDK Android disponible ici. Un APK debug reste la vérification qui
@@ -2298,6 +2390,11 @@ recharge d'un coup.
 tant qu'il en arrive, et laisse passer la dernière une fois le flux tari. Un flux
 continu ne peut plus l'affamer. **Ne jamais remettre `debounce` sur ce flux** : la
 source peut être continue par construction.
+
+Depuis l'après-2.6, le suivi ne passe plus par `animateTo` et ses déplacements ne
+republient plus la zone (voir « La carte suit sans à-coups ») : c'est le sondage du suivi
+qui la republie. `sample` reste juste pour une carte lancée au doigt, qu'osmdroid anime
+de la même façon.
 
 Corollaire traité en même temps : `onScroll` faisait aussi mémoriser la position de
 carte à chaque image, soit quatre écritures de préférences par image et plus de deux

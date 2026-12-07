@@ -44,6 +44,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -132,8 +133,8 @@ private const val VIEWPORT_MARGIN = 0.60
 
 /**
  * Délai laissé à un recentrage programmatique pour se terminer avant de republier la
- * zone visible. `animateTo` étant animé, `boundingBox` renverrait sinon une zone
- * intermédiaire.
+ * zone visible. `animateTo` et le rattrapage du suivi ([CATCH_UP_NANOS]) étant animés,
+ * `boundingBox` renverrait sinon une zone intermédiaire.
  */
 private const val RECENTER_SETTLE_MS = 600L
 
@@ -166,6 +167,12 @@ private const val AUTO_FOLLOW_VIEWPORT_POLL_MS = 1000L
  */
 private const val AUTO_FOLLOW_RELOAD_FRACTION = VIEWPORT_MARGIN / 2.0
 
+/**
+ * Rotation de la carte, en degrés, au-delà de laquelle le suivi republie la zone visible
+ * (mode Direction) : la zone publiée déborde l'écran, mais pas d'un quart de tour.
+ */
+private const val AUTO_FOLLOW_RELOAD_TURN_DEGREES = 30f
+
 /** Intervalle minimal entre deux mémorisations de la position de carte. */
 private const val MAP_STATE_PERSIST_MS = 1000L
 
@@ -185,6 +192,20 @@ private const val BEARING_MIN_DISTANCE_METERS = 1.5
  * qu'un virage soit suivi en quelques secondes plutôt qu'accompli d'un bloc.
  */
 private const val BEARING_SMOOTHING = 0.35f
+
+/**
+ * Durée du rattrapage de la caméra quand le suivi s'active (bouton « localiser ») : elle
+ * rejoint le point bleu en accélérant puis en freinant, comme le faisait `animateTo`, puis
+ * s'y accroche. Plus courte que [RECENTER_SETTLE_MS], qui republie la zone ensuite.
+ */
+private const val CATCH_UP_NANOS = 500_000_000L
+
+/**
+ * Au-delà de cette distance au point bleu, en largeurs de carte, la caméra y saute au lieu
+ * d'y glisser : traverser des kilomètres en une demi-seconde ne montrerait qu'un défilé de
+ * tuiles grises.
+ */
+private const val CATCH_UP_MAX_SCREENS = 3.0
 
 /** Publie la zone visible actuelle (élargie de [VIEWPORT_MARGIN]) vers le ViewModel. */
 private fun reportViewport(map: MapView, onViewportChanged: (MapViewport) -> Unit) {
@@ -222,14 +243,12 @@ private fun reportViewport(map: MapView, onViewportChanged: (MapViewport) -> Uni
  * rapporté par la carte. Seule l'étendue (largeur/hauteur en degrés) vient encore
  * de `map.boundingBox` — elle ne dépend que du zoom, jamais d'une animation.
  *
- * `animateTo()` est appelé à chaque nouvelle position pendant le suivi (une fois par
- * seconde environ), mais osmdroid rejette silencieusement tout appel lancé pendant
- * qu'une précédente animation tourne encore — sans erreur, sans y revenir. Un trajet
- * en voiture peut ainsi accumuler des appels ignorés : la caméra prend du retard sur
- * la position réelle sans que rien ne le signale, et le centre que rapporterait
- * `map.boundingBox` ne serait alors plus celui qu'il faut réellement charger.
- * Reconstruire la zone autour de la position GPS elle-même — toujours exacte,
- * puisqu'elle ne dépend d'aucune animation — élimine ce risque.
+ * La caméra suit le point bleu, qui glisse avec un peu plus d'une position de retard sur
+ * la position reçue (voir [PositionGlide]) : la zone est centrée sur la position reçue,
+ * celle vers laquelle on avance, et non sur la caméra. Le motif d'origine ne vaut plus :
+ * chaque position relançait un `animateTo`, et une caméra en retard faisait charger la
+ * mauvaise zone. (osmdroid ne rejetait d'ailleurs pas l'appel, comme on le croyait : il en
+ * lançait une seconde sans arrêter la première, les deux déplaçant la carte à chaque image.)
  */
 private fun reportAutoFollowViewport(
     map: MapView,
@@ -309,7 +328,50 @@ private class MapState(
      */
     var themeColors: MarkerColors? = null,
     /** Icônes des repères déjà dessinées, par couleur et par taille. */
-    val markerIcons: MutableMap<Long, android.graphics.drawable.Drawable> = mutableMapOf()
+    val markerIcons: MutableMap<Long, android.graphics.drawable.Drawable> = mutableMapOf(),
+    var isPaused: Boolean = false,
+    /** Une pause a eu lieu depuis le dernier point enregistré (voir [liveTrail]). */
+    var pausedSinceLastPoint: Boolean = false,
+    /** Position et cap affichés, qui glissent d'une position à la suivante. */
+    val glide: PositionGlide = PositionGlide(),
+    /**
+     * Réveille la boucle d'images du glissement ([glideFrame]). Confluée : un réveil en
+     * attente suffit, l'image suivante lit tout ce qui est arrivé entre-temps.
+     */
+    val wake: kotlinx.coroutines.channels.Channel<Unit> =
+        kotlinx.coroutines.channels.Channel(kotlinx.coroutines.channels.Channel.CONFLATED),
+    /** Position reçue, que la prochaine image confie au glissement (à l'heure de l'image). */
+    var pendingFix: TrackPoint? = null,
+    /** Cap visé, que la prochaine image confie au glissement. */
+    var pendingBearing: Float? = null,
+    /** Position d'où le dernier cap a été tiré (voir [computeCurrentBearing]). */
+    var bearingFrom: TrackPoint? = null,
+    /**
+     * La caméra suit le point bleu (mode focus). Recopié de Compose, mais coupé dès le
+     * toucher : sans quoi l'image suivante déplacerait encore la carte sous le doigt.
+     */
+    var following: Boolean = false,
+    /** Rattrapage demandé par l'activation du suivi ; [catchUpFrom] null : pas en cours. */
+    var catchUpRequested: Boolean = false,
+    var catchUpFrom: GeoPoint? = null,
+    var catchUpStart: Long = 0L,
+    /**
+     * Vrai pendant que le suivi déplace la carte : `onScroll` ne republie alors pas la zone
+     * visible, le sondage du suivi s'en charge (voir [AUTO_FOLLOW_RELOAD_FRACTION]).
+     */
+    var programmaticMove: Boolean = false,
+    /** Point bleu, gardé d'une reconstruction des calques à l'autre : chaque image le déplace. */
+    var positionMarker: Marker? = null,
+    /** Bout de la trace en direct entre son dernier point dessiné et le point bleu. */
+    var liveTail: Polyline? = null,
+    /** Nombre de points de [points] à dessiner (voir [liveTrail]). */
+    var trailCount: Int = 0,
+    /** Départ de [liveTail], null quand rien ne relie la trace au point bleu. */
+    var tailFrom: TrackPoint? = null,
+    /** Trace déjà dessinée dans [cachedPointsPolylines] : premier et dernier point, et combien. */
+    var liveDrawnHead: TrackPoint? = null,
+    var liveDrawnLast: TrackPoint? = null,
+    var liveDrawnCount: Int = 0
 )
 
 /** Bleu du point de position (#1A73E8). */
@@ -409,6 +471,8 @@ fun MapViewContainer(
     /** Épaisseur choisie pour le parcours affiché, en dp, null s'il n'a rien choisi. */
     displayWidthDp: Float? = null,
     isCurrentTracking: Boolean = false,
+    /** Enregistrement en pause : le point bleu bouge sans que la trace le suive. */
+    isPaused: Boolean = false,
     zoomBannerTopPadding: androidx.compose.ui.unit.Dp = 110.dp,
     /**
      * Bas du bandeau des tracés masqués, en pixels depuis le haut de la fenêtre, null
@@ -503,17 +567,50 @@ fun MapViewContainer(
                 map.setUseDataConnection(true)
                 map.zoomController.setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER)
                 
+                // Récupère ou crée l'état de cache de la carte
+                val state = map.tag as? MapState ?: MapState().also { map.tag = it }
+
                 map.setOnTouchListener { _, event ->
                     if (event.action == android.view.MotionEvent.ACTION_DOWN) {
+                        // Tout de suite, sans attendre la recomposition : la carte est au doigt.
+                        state.following = false
+                        state.catchUpRequested = false
+                        state.catchUpFrom = null
                         onAutoFollowChanged(false)
                     }
                     longPressDetector(event)
                     false
                 }
-                
-                // Récupère ou crée l'état de cache de la carte
-                val state = map.tag as? MapState ?: MapState().also { map.tag = it }
+
                 state.bypassZoomThreshold = bypassZoomThreshold
+                // Le suivi s'active (« localiser ») : la caméra rejoint le point bleu en glissant.
+                // Demandé ici, dans la même image que l'activation : laissé à l'effet du
+                // recentrage, qui ne tourne qu'après, l'image d'entre-deux posait déjà la caméra
+                // sur le point d'un coup.
+                if (isAutoFollowActive && !state.following) {
+                    state.catchUpRequested = true
+                    state.wake.trySend(Unit)
+                }
+                state.following = isAutoFollowActive
+                state.isPaused = isPaused
+                // Une pause coupe le bout de trace jusqu'à ce qu'un point s'enregistre de nouveau :
+                // juste après la reprise, la position affichée est encore une position de la pause.
+                if (isPaused) {
+                    state.pausedSinceLastPoint = true
+                } else if (points.isNotEmpty() && points.last() !== state.points.lastOrNull()) {
+                    state.pausedSinceLastPoint = false
+                }
+
+                // Une nouvelle position : le point bleu, et la carte en mode focus, s'y rendent
+                // en glissant, image après image (voir glideFrame). Rien à reconstruire.
+                val hadLocation = state.currentUserLocation != null
+                if (currentUserLocation != state.currentUserLocation) {
+                    state.currentUserLocation = currentUserLocation
+                    if (currentUserLocation != null) {
+                        state.pendingFix = currentUserLocation
+                        state.wake.trySend(Unit)
+                    }
+                }
 
                 // Bascule clair ↔ sombre : les icônes et la trace en cours changent de
                 // couleur, donc tout ce qui en est dessiné est à refaire.
@@ -560,19 +657,25 @@ fun MapViewContainer(
                     else -> mapModePreference
                 }
 
+                val bearingFrom = state.bearingFrom
+                state.bearingFrom = currentUserLocation
                 if (mapMode == "2d") {
+                    state.glide.clearBearing()
+                    state.pendingBearing = null
                     if (map.mapOrientation != 0f) {
                         map.mapOrientation = 0f
                     }
                 } else {
-                    val calcBearing = computeCurrentBearing(points, currentUserLocation, state.currentUserLocation)
+                    val calcBearing = computeCurrentBearing(points, currentUserLocation, bearingFrom)
                     if (calcBearing != null) {
                         state.lastKnownBearing = smoothedBearing(state.lastKnownBearing, calcBearing)
                     }
-                    val activeBearing = state.lastKnownBearing ?: 0f
-                    val targetOrientation = -activeBearing
-                    if (kotlin.math.abs(map.mapOrientation - targetOrientation) > 0.5f) {
-                        map.mapOrientation = targetOrientation
+                    // La carte tourne vers ce cap d'un mouvement continu, image après image
+                    // (voir glideFrame). Posé ici d'un bloc, il la faisait pivoter par à-coups,
+                    // une fois par position.
+                    if (calcBearing != null || state.mapMode != mapMode) {
+                        state.pendingBearing = state.lastKnownBearing ?: 0f
+                        state.wake.trySend(Unit)
                     }
                 }
 
@@ -592,25 +695,50 @@ fun MapViewContainer(
                                     themeChanged
 
                 val zoomBoundaryChanged = (state.wasZoomedOut != isZoomedOut)
-
-                // Track actual identity changes dynamically
-                val dataChanged = state.points != points ||
-                                  state.overlayTracks != overlayTracks ||
-                                  state.currentUserLocation != currentUserLocation
+                val overlaysChanged = state.overlayTracks != overlayTracks
+                val pointsChanged = state.points != points
+                // Côté position, seule l'apparition ou la disparition du point bleu touche aux
+                // calques : ses déplacements passent par le glissement, image après image. Une
+                // position reconstruisait tout, deux fois par seconde en enregistrement (la
+                // position, puis le même point écrit en base).
+                val dotChanged = hadLocation != (currentUserLocation != null)
+                // Le repère de départ change quand la trace apparaît, disparaît ou est remplacée.
+                val startChanged = state.points.firstOrNull() != points.firstOrNull()
+                // Jusqu'où la trace en direct est dessinée (voir liveTrail).
+                val trail = liveTrail(points, currentUserLocation, isCurrentTracking, isPaused || state.pausedSinceLastPoint)
+                val trailChanged = trail.count != state.trailCount || trail.tailFrom !== state.tailFrom
 
                 // Invalide les caches concernés si les listes ou le style ont changé
-                if (state.overlayTracks != overlayTracks || state.isImported != isImported || styleChanged) {
+                if (overlaysChanged || state.isImported != isImported || styleChanged) {
                     state.cachedOverlayTrackPolylines = null
                 }
-                if (state.points != points || state.isCurrentTracking != isCurrentTracking || state.isImported != isImported || styleChanged) {
+                if (state.isCurrentTracking != isCurrentTracking || state.isImported != isImported || styleChanged) {
                     state.cachedPointsPolylines = null
                 }
 
+                val fullRebuild = overlaysChanged || dotChanged || startChanged || zoomBoundaryChanged || configChanged
+                if (!fullRebuild && (pointsChanged || trailChanged)) {
+                    state.points = points
+                    // Une trace en direct qui ne fait que s'allonger reçoit ses nouveaux points au
+                    // bout de sa dernière polyligne : la reconstruire recopiait tout le tracé à
+                    // chaque position (« Rapidité et batterie de la 1.3 »).
+                    if (!extendLiveTrail(map, state, trail)) {
+                        state.cachedPointsPolylines = null
+                        state.trailCount = trail.count
+                        state.tailFrom = trail.tailFrom
+                        com.example.util.DebugLog.timed("Carte", "trace redessinée (${points.size} points)") {
+                            rebuildMapOverlays(map, state, isZoomedOut)
+                        }
+                    }
+                }
+
                 // Ne reconstruit les calques que si les données, la configuration de la vue ou le seuil de zoom ont changé
-                if (dataChanged || zoomBoundaryChanged || configChanged) {
+                if (fullRebuild) {
+                    if (pointsChanged || trailChanged) state.cachedPointsPolylines = null
+                    state.trailCount = trail.count
+                    state.tailFrom = trail.tailFrom
                     state.points = points
                     state.overlayTracks = overlayTracks
-                    state.currentUserLocation = currentUserLocation
                     state.wasZoomedOut = isZoomedOut
                     state.isImported = isImported
                     state.isMerged = isMerged
@@ -752,13 +880,14 @@ fun MapViewContainer(
                 val fallbackZoom = prefs.getFloat("pref_default_zoom", 16.5f).toDouble()
                 mapView.controller.setZoom(fallbackZoom.coerceAtLeast(ZOOM_THRESHOLD))
             }
-            if (isCurrentTracking && currentUserLocation != null) {
-                mapView.controller.animateTo(GeoPoint(currentUserLocation.latitude, currentUserLocation.longitude))
-            } else if (points.isNotEmpty()) {
-                val lastPt = points.last()
-                mapView.controller.animateTo(GeoPoint(lastPt.latitude, lastPt.longitude))
-            } else if (currentUserLocation != null) {
-                mapView.controller.animateTo(GeoPoint(currentUserLocation.latitude, currentUserLocation.longitude))
+            // La caméra rejoint le point bleu en glissant, puis s'y accroche (voir glideFrame).
+            // Un `animateTo` ici se serait battu avec le suivi, qui la déplace à chaque image.
+            // L'activation l'a déjà demandé (bloc `update`) ; un nouvel appui sur « localiser »
+            // en plein suivi le redemande, sans couper un rattrapage en cours.
+            (mapView.tag as? MapState)?.let { state ->
+                state.following = true
+                if (state.catchUpFrom == null) state.catchUpRequested = true
+                state.wake.trySend(Unit)
             }
             // Un déplacement programmatique de la carte ne produit pas d'événement de
             // défilement exploitable : sans cette republication, la zone visible reste
@@ -768,30 +897,31 @@ fun MapViewContainer(
         }
     }
 
+    // Le point bleu, la carte qui le suit et sa rotation avancent image après image tant que
+    // quelque chose bouge ; la boucle se rendort ensuite jusqu'à la position suivante, sans
+    // horloge d'animation permanente.
+    LaunchedEffect(mapView) {
+        val state = mapView.tag as? MapState ?: return@LaunchedEffect
+        for (signal in state.wake) {
+            while (glideFrame(mapView, state, withFrameNanos { it })) {
+                // Image suivante.
+            }
+        }
+    }
+
     /*
-     * Pendant le suivi automatique, la carte se déplace seule au fil des positions.
-     * Comme aucun de ces déplacements ne republie la zone visible, le ViewModel
-     * conservait celle d'avant : `getDisplayPoints` continuait de renvoyer le détail
-     * de l'ancienne zone, et la partie nouvellement visible d'un tracé dense restait
-     * réduite à sa silhouette — jusqu'à ce qu'un glissement à la main déclenche enfin
-     * un `onScroll`.
+     * Pendant le suivi automatique, la carte se déplace seule au fil des positions, et
+     * ces déplacements ne republient pas la zone visible (`programmaticMove`) : à chaque
+     * image, ils relançaient la lecture des tracés affichés deux fois par seconde. C'est
+     * ce sondage qui la republie, une fois qu'on s'est assez déplacé
+     * ([AUTO_FOLLOW_RELOAD_FRACTION]), que le zoom a changé, ou que la carte a tourné
+     * ([AUTO_FOLLOW_RELOAD_TURN_DEGREES]). Sans lui, le ViewModel garderait l'ancienne
+     * zone : la partie nouvellement visible d'un tracé dense resterait réduite à sa
+     * silhouette. `MapViewport` étant une data class dans un StateFlow, une zone
+     * inchangée n'entraîne aucun rechargement.
      *
-     * La republication est périodique, et non accrochée au recentrage : les positions
-     * arrivant environ une fois par seconde, un effet dépendant de currentUserLocation
-     * serait annulé avant la fin de l'animation et ne publierait jamais rien.
-     * `MapViewport` étant une data class dans un StateFlow, une zone inchangée
-     * n'entraîne aucun rechargement.
-     *
-     * Se fier au centre rapporté par la carte ne suffit pas : `animateTo()`, appelé à
-     * chaque nouvelle position, peut être rejeté par osmdroid si l'animation
-     * précédente tourne encore — sans erreur, sans y revenir. Pendant un trajet en
-     * voiture, ces appels ignorés s'accumulent et la caméra prend du retard sur la
-     * position réelle, silencieusement : le sondage se répète bien, mais republie une
-     * zone qui n'a jamais fini de rejoindre l'endroit à charger — jusqu'à ce qu'un
-     * geste manuel (glissement, zoom) recale tout d'un coup via `onScroll`/`onZoom`.
-     * `reportAutoFollowViewport` reconstruit donc la zone autour de la position GPS
-     * elle-même, lue via `rememberUpdatedState` pour rester à jour dans cette boucle
-     * de longue durée — jamais autour d'un centre de caméra qui peut avoir décroché.
+     * La zone est centrée sur la position reçue, lue via `rememberUpdatedState` pour
+     * rester à jour dans cette boucle de longue durée (voir reportAutoFollowViewport).
      */
     val latestUserLocation by rememberUpdatedState(currentUserLocation)
     val latestIsCurrentTracking by rememberUpdatedState(isCurrentTracking)
@@ -803,6 +933,7 @@ fun MapViewContainer(
         var publishedLat = Double.NaN
         var publishedLon = Double.NaN
         var publishedZoom = Double.NaN
+        var publishedOrientation = Float.NaN
 
         while (true) {
             kotlinx.coroutines.delay(AUTO_FOLLOW_VIEWPORT_POLL_MS)
@@ -829,7 +960,13 @@ fun MapViewContainer(
                     kotlin.math.abs(centerLat - publishedLat) > latSpan * AUTO_FOLLOW_RELOAD_FRACTION ||
                     kotlin.math.abs(centerLon - publishedLon) > lonSpan * AUTO_FOLLOW_RELOAD_FRACTION
 
-            if (!zoomChanged && !movedFar) continue
+            // En mode Direction, la carte tourne sous la zone publiée : un quart de tour
+            // découvrirait des coins qui n'y étaient pas.
+            val orientation = mapView.mapOrientation
+            val turnedFar = !publishedOrientation.isNaN() &&
+                    kotlin.math.abs(((orientation - publishedOrientation + 540f) % 360f + 360f) % 360f - 180f) > AUTO_FOLLOW_RELOAD_TURN_DEGREES
+
+            if (!zoomChanged && !movedFar && !turnedFar) continue
 
             if (followingGps) {
                 reportAutoFollowViewport(mapView, centerLat, centerLon, onViewportChanged)
@@ -840,28 +977,20 @@ fun MapViewContainer(
             publishedLat = centerLat
             publishedLon = centerLon
             publishedZoom = zoom
+            publishedOrientation = orientation
         }
     }
 
-    // Suit la position en direct quand le suivi automatique est actif
-    LaunchedEffect(points.lastOrNull(), currentUserLocation) {
-        if (isAutoFollowActive) {
-            if (isCurrentTracking && currentUserLocation != null) {
-                mapView.controller.animateTo(GeoPoint(currentUserLocation.latitude, currentUserLocation.longitude))
-            } else if (points.isNotEmpty()) {
-                val lastPt = points.last()
-                mapView.controller.animateTo(GeoPoint(lastPt.latitude, lastPt.longitude))
-            } else if (currentUserLocation != null) {
-                mapView.controller.animateTo(GeoPoint(currentUserLocation.latitude, currentUserLocation.longitude))
-            }
-        }
-    }
+    // Le suivi de la position en mode focus ne passe plus par ici : chaque position relançait
+    // un `animateTo` d'une seconde, deux fois même en enregistrement (la position, puis le
+    // point écrit en base), qui partait arrêté et freinait avant la position suivante. C'est
+    // désormais la boucle d'images au-dessus qui fait glisser la caméra (voir PositionGlide).
 
-    // Centrage à l'arrivée des premiers points
+    // Centrage à l'arrivée des premiers points (en mode focus, le suivi s'en charge)
     LaunchedEffect(points.isNotEmpty()) {
         if (points.isNotEmpty() && !hasInitiallyCenteredPoints) {
             val lastPt = points.last()
-            mapView.controller.animateTo(GeoPoint(lastPt.latitude, lastPt.longitude))
+            if (!isAutoFollowActive) mapView.controller.animateTo(GeoPoint(lastPt.latitude, lastPt.longitude))
             hasInitiallyCenteredPoints = true
             kotlinx.coroutines.delay(RECENTER_SETTLE_MS)
             reportViewport(mapView, onViewportChanged)
@@ -871,7 +1000,9 @@ fun MapViewContainer(
     // Centrage sur la première position connue (en attente)
     LaunchedEffect(currentUserLocation != null) {
         if (currentUserLocation != null && !hasInitiallyCenteredLocation && points.isEmpty()) {
-            mapView.controller.animateTo(GeoPoint(currentUserLocation.latitude, currentUserLocation.longitude))
+            if (!isAutoFollowActive) {
+                mapView.controller.animateTo(GeoPoint(currentUserLocation.latitude, currentUserLocation.longitude))
+            }
             hasInitiallyCenteredLocation = true
             kotlinx.coroutines.delay(RECENTER_SETTLE_MS)
             reportViewport(mapView, onViewportChanged)
@@ -961,7 +1092,13 @@ fun rememberMapViewWithLifecycle(
 
             override fun onScroll(event: org.osmdroid.events.ScrollEvent?): Boolean {
                 persistMapStateThrottled()
-                reportViewport(map, onViewportChanged)
+                // En mode focus, la carte bouge à chaque image : republier la zone ici relançait
+                // la lecture des tracés affichés deux fois par seconde (`sample` du ViewModel),
+                // et leur reconstruction sur le fil principal, tant qu'on roulait. Le sondage du
+                // suivi republie quand on s'est assez déplacé (AUTO_FOLLOW_RELOAD_FRACTION).
+                if ((map.tag as? MapState)?.programmaticMove != true) {
+                    reportViewport(map, onViewportChanged)
+                }
                 return false
             }
             override fun onZoom(event: org.osmdroid.events.ZoomEvent?): Boolean {
@@ -1035,42 +1172,61 @@ fun rememberMapViewWithLifecycle(
 
 private fun drawMarkers(map: MapView, state: MapState) {
     val colors = state.themeColors
-    if (state.points.isNotEmpty()) {
-        val geoPoints = state.points.map { GeoPoint(it.latitude, it.longitude) }
-        val startPoint = geoPoints.first()
+    // Le premier et le dernier point seulement : recopier toute la trace en GeoPoint pour en
+    // lire les deux bouts se faisait à chaque position GPS.
+    val first = state.points.firstOrNull()
+    val last = state.points.lastOrNull()
+    if (first != null && last != null) {
         val startMarker = Marker(map).apply {
-            position = startPoint
+            position = GeoPoint(first.latitude, first.longitude)
             title = map.context.getString(R.string.marker_start)
             setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
             icon = markerIcon(map.context, state, colors?.start ?: Color.parseColor("#1F6A4F"), 20f)
         }
         map.overlays.add(startMarker)
 
-        val lastPoint = geoPoints.last()
-        val currentMarker = Marker(map).apply {
-            position = if (state.isCurrentTracking && state.currentUserLocation != null) {
-                GeoPoint(state.currentUserLocation!!.latitude, state.currentUserLocation!!.longitude)
-            } else {
-                lastPoint
+        if (state.isCurrentTracking) {
+            map.overlays.add(positionMarker(map, state, R.string.marker_current))
+        } else {
+            val endMarker = Marker(map).apply {
+                position = GeoPoint(last.latitude, last.longitude)
+                title = map.context.getString(R.string.marker_end)
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                icon = markerIcon(map.context, state, colors?.end ?: Color.DKGRAY, 20f)
             }
-            title = map.context.getString(if (state.isCurrentTracking) R.string.marker_current else R.string.marker_end)
-            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-            icon = if (state.isCurrentTracking) {
-                blueDotIcon(map.context, state)
-            } else {
-                markerIcon(map.context, state, colors?.end ?: Color.DKGRAY, 20f)
-            }
+            map.overlays.add(endMarker)
         }
-        map.overlays.add(currentMarker)
     } else if (state.currentUserLocation != null) {
-        val currentPoint = GeoPoint(state.currentUserLocation!!.latitude, state.currentUserLocation!!.longitude)
-        val currentMarker = Marker(map).apply {
-            position = currentPoint
-            title = map.context.getString(R.string.marker_me)
-            setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-            icon = blueDotIcon(map.context, state)
-        }
-        map.overlays.add(currentMarker)
+        map.overlays.add(positionMarker(map, state, R.string.marker_me))
+    }
+}
+
+/**
+ * Le point bleu : un seul repère pour toute la vie de la carte, que chaque image du
+ * glissement déplace ([glideFrame]) sans rien reconstruire.
+ */
+private fun positionMarker(map: MapView, state: MapState, titleRes: Int): Marker {
+    val marker = state.positionMarker ?: Marker(map).apply {
+        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+    }.also { state.positionMarker = it }
+    marker.title = map.context.getString(titleRes)
+    marker.icon = blueDotIcon(map.context, state)
+    marker.position = shownPosition(state)
+    return marker
+}
+
+/**
+ * Où dessiner le point bleu : la position glissée, la position reçue tant que le glissement
+ * n'a pas commencé, ou, faute de position, la fin de la trace (un enregistrement repris
+ * avant la première position).
+ */
+private fun shownPosition(state: MapState): GeoPoint {
+    val location = state.currentUserLocation
+    val glide = state.glide
+    return when {
+        location != null && glide.hasPosition -> GeoPoint(glide.latitude, glide.longitude)
+        location != null -> GeoPoint(location.latitude, location.longitude)
+        else -> state.points.lastOrNull()?.let { GeoPoint(it.latitude, it.longitude) } ?: GeoPoint(0.0, 0.0)
     }
 }
 
@@ -1084,44 +1240,172 @@ internal fun buildSegmentsFromPoints(trackPoints: List<TrackPoint>): List<MapSeg
     val segments = mutableListOf<MapSegment>()
     var curSegment = mutableListOf<GeoPoint>()
     var curColor: Int? = null
-    var prevTime = 0L
-    var prevId = 0L
-    var prevColor: Int? = null
-    var hasPrevious = false
+    var previous: TrackPoint? = null
 
     for (pt in trackPoints) {
         if (pt.latitude == 0.0 && pt.longitude == 0.0) continue
 
-        // Un changement de couleur coupe le tronçon même sans rupture déclarée : une
-        // polyligne n'a qu'une couleur, et deux trajets voisins d'un même fichier
-        // KML se retrouveraient sinon peints du même trait.
-        val colorChanged = hasPrevious && pt.segmentColor != prevColor
-
-        // Le saut de temps ne signale une pause d'enregistrement que si les deux points
-        // se suivent réellement. Sur une trace dense affichée en niveau de détail réduit,
-        // les points intermédiaires sont volontairement omis (les id sautent) : l'écart de
-        // temps y est normal et ne doit pas couper le tracé. Les vraies ruptures de
-        // segment restent portées par isDiscontinuous, toujours conservé à l'affichage.
-        val pointsAreAdjacent = prevId <= 0L || pt.id <= 0L || pt.id == prevId + 1L
-        val isTimeGap = pointsAreAdjacent &&
-                prevTime > 0L && pt.timestamp > 0L &&
-                (pt.timestamp - prevTime > 15_000L)
-
-        if ((pt.isDiscontinuous || isTimeGap || colorChanged) && curSegment.isNotEmpty()) {
+        val breaks = pt.isDiscontinuous || (previous != null && startsNewSegment(previous, pt))
+        if (breaks && curSegment.isNotEmpty()) {
             segments.add(MapSegment(curColor, curSegment))
             curSegment = mutableListOf()
         }
         if (curSegment.isEmpty()) curColor = pt.segmentColor
         curSegment.add(GeoPoint(pt.latitude, pt.longitude))
-        prevTime = pt.timestamp
-        prevId = pt.id
-        prevColor = pt.segmentColor
-        hasPrevious = true
+        previous = pt
     }
     if (curSegment.isNotEmpty()) {
         segments.add(MapSegment(curColor, curSegment))
     }
     return segments
+}
+
+/**
+ * Vrai si [pt] ouvre un nouveau tronçon après [previous] : aucun trait ne les relie. Seule
+ * règle du dessin des tracés, que suivent aussi la trace en direct qui s'allonge et le bout
+ * qui la relie au point bleu.
+ */
+internal fun startsNewSegment(previous: TrackPoint, pt: TrackPoint): Boolean {
+    if (pt.isDiscontinuous) return true
+
+    // Un changement de couleur coupe le tronçon même sans rupture déclarée : une
+    // polyligne n'a qu'une couleur, et deux trajets voisins d'un même fichier
+    // KML se retrouveraient sinon peints du même trait.
+    if (pt.segmentColor != previous.segmentColor) return true
+
+    // Le saut de temps ne signale une pause d'enregistrement que si les deux points
+    // se suivent réellement. Sur une trace dense affichée en niveau de détail réduit,
+    // les points intermédiaires sont volontairement omis (les id sautent) : l'écart de
+    // temps y est normal et ne doit pas couper le tracé. Les vraies ruptures de
+    // segment restent portées par isDiscontinuous, toujours conservé à l'affichage.
+    val pointsAreAdjacent = previous.id <= 0L || pt.id <= 0L || pt.id == previous.id + 1L
+    return pointsAreAdjacent &&
+        previous.timestamp > 0L && pt.timestamp > 0L &&
+        (pt.timestamp - previous.timestamp > 15_000L)
+}
+
+/**
+ * Ce que dessine la trace en direct : ses [count] premiers points, puis, si [tailFrom] n'est
+ * pas nul, un bout qui va de ce point au point bleu.
+ */
+internal class LiveTrail(val count: Int, val tailFrom: TrackPoint?)
+
+/**
+ * La trace en direct s'arrête au point bleu, qui glisse avec un peu plus d'une position de
+ * retard (voir [PositionGlide]) : dessinée jusqu'à la dernière position reçue, elle aurait
+ * dépassé le point, de plusieurs dizaines de mètres en voiture. Elle va donc jusqu'à
+ * l'avant-dernière, et un bout la relie au point bleu, image après image.
+ *
+ * Le service publie la position, puis écrit le même point en base : tant qu'il n'y est pas,
+ * la trace va jusqu'à son dernier point, et le tracé ne change donc qu'une fois par position.
+ * Pas de bout en pause (la position bouge, rien ne s'enregistre : la trace va jusqu'à son
+ * dernier point), ni vers une position qui ouvre un nouveau tronçon (reprise après une pause).
+ */
+internal fun liveTrail(
+    points: List<TrackPoint>,
+    location: TrackPoint?,
+    tracking: Boolean,
+    paused: Boolean
+): LiveTrail {
+    // En pause, rien ne s'ajoutera : la trace va jusqu'à son dernier point, et le point bleu
+    // bouge seul.
+    if (!tracking || paused || location == null || points.isEmpty()) return LiveTrail(points.size, null)
+    val last = points.last()
+    val aimed = last.latitude == location.latitude && last.longitude == location.longitude &&
+        last.timestamp == location.timestamp
+    val count = if (aimed) points.size - 1 else points.size
+    if (count == 0) return LiveTrail(count, null)
+    val from = points[count - 1]
+    if (startsNewSegment(from, location)) return LiveTrail(count, null)
+    return LiveTrail(count, from)
+}
+
+/** Une polyligne du tracé principal, aux couleur et épaisseur du parcours (ou de l'enregistrement). */
+private fun mainPolyline(state: MapState, segmentColor: Int?): Polyline {
+    // La couleur d'enregistrement du thème prime sur tout : c'est le
+    // seul signal qui distingue la trace en train de s'écrire.
+    val color = if (state.isCurrentTracking) {
+        state.themeColors?.recording ?: Color.parseColor("#E4572E")
+    } else {
+        TrackStylePreferences.resolveTrackColor(
+            displayColor = state.displayColor,
+            sourceColor = segmentColor ?: state.sourceColor,
+            isImported = state.isImported,
+            isMerged = state.isMerged
+        )
+    }
+    return Polyline().apply {
+        outlinePaint.color = color
+        outlinePaint.strokeWidth = state.strokeWidth
+        outlinePaint.strokeCap = Paint.Cap.ROUND
+    }
+}
+
+/** Le bout de trace jusqu'au point bleu, ou null s'il n'y en a pas (voir [liveTrail]). */
+private fun liveTailOverlay(state: MapState): Polyline? {
+    val from = state.tailFrom ?: return null
+    val tail = state.liveTail ?: mainPolyline(state, null).also { state.liveTail = it }
+    tail.outlinePaint.color = state.themeColors?.recording ?: Color.parseColor("#E4572E")
+    tail.outlinePaint.strokeWidth = state.strokeWidth
+    tail.setPoints(listOf(GeoPoint(from.latitude, from.longitude), shownPosition(state)))
+    return tail
+}
+
+/** Rang des repères dans les calques : ce qui doit passer sous eux s'insère là. */
+private fun firstMarkerIndex(map: MapView): Int =
+    map.overlays.indexOfFirst { it is Marker }.let { if (it < 0) map.overlays.size else it }
+
+/**
+ * Allonge sur place la trace en direct jusqu'à [trail], sans reconstruire les calques : les
+ * nouveaux points vont au bout de la dernière polyligne (ou dans une nouvelle, à une
+ * rupture), et le bout qui rejoint le point bleu repart de la nouvelle fin. Renvoie faux si
+ * ce n'est pas un simple allongement (trace remplacée, raccourcie, pas dessinée) :
+ * l'appelant reconstruit alors tout, comme avant.
+ */
+private fun extendLiveTrail(map: MapView, state: MapState, trail: LiveTrail): Boolean {
+    if (!state.isCurrentTracking || state.wasZoomedOut) return false
+    val polylines = state.cachedPointsPolylines as? MutableList<Polyline> ?: return false
+    val points = state.points
+    val drawn = state.liveDrawnCount
+    if (trail.count < drawn || trail.count > points.size) return false
+    if (drawn > 0 && (points[0] !== state.liveDrawnHead || points[drawn - 1] !== state.liveDrawnLast)) return false
+
+    var previous = (drawn - 1 downTo 0).firstOrNull { points[it].latitude != 0.0 || points[it].longitude != 0.0 }
+        ?.let { points[it] }
+    var line = polylines.lastOrNull()
+    for (i in drawn until trail.count) {
+        val pt = points[i]
+        if (pt.latitude == 0.0 && pt.longitude == 0.0) continue
+        val geo = GeoPoint(pt.latitude, pt.longitude)
+        val current = line
+        if (current == null || previous == null || startsNewSegment(previous, pt)) {
+            val fresh = mainPolyline(state, pt.segmentColor).apply { addPoint(geo) }
+            polylines.add(fresh)
+            val tailIndex = state.liveTail?.let { map.overlays.indexOf(it) } ?: -1
+            map.overlays.add(if (tailIndex >= 0) tailIndex else firstMarkerIndex(map), fresh)
+            line = fresh
+        } else {
+            current.addPoint(geo)
+        }
+        previous = pt
+    }
+    state.trailCount = trail.count
+    state.liveDrawnCount = trail.count
+    state.liveDrawnHead = points.firstOrNull()?.takeIf { trail.count > 0 }
+    state.liveDrawnLast = if (trail.count > 0) points[trail.count - 1] else null
+
+    state.tailFrom = trail.tailFrom
+    val tail = liveTailOverlay(state)
+    val oldTail = state.liveTail
+    if (tail != null) {
+        if (!map.overlays.contains(tail)) map.overlays.add(firstMarkerIndex(map), tail)
+    } else if (oldTail != null) {
+        map.overlays.remove(oldTail)
+    }
+    // Sans position connue, le point bleu se tient au bout de la trace.
+    if (state.currentUserLocation == null) state.positionMarker?.position = shownPosition(state)
+    map.invalidate()
+    return true
 }
 
 /**
@@ -1184,50 +1468,129 @@ private fun drawAllPointsAndMarkers(map: MapView, state: MapState) {
         map.overlays.addAll(cachedOverlayPolylines)
     }
 
-    // 2. Tracé principal ou en direct, si le cache est vide
+    // 2. Tracé principal ou en direct, si le cache est vide. En direct, il s'arrête au
+    // dernier point que le point bleu a passé ([MapState.trailCount], voir liveTrail).
     var cachedPointsPolylines = state.cachedPointsPolylines
     if (cachedPointsPolylines == null) {
+        val drawn = state.points.subList(0, state.trailCount.coerceIn(0, state.points.size))
         val buildList = mutableListOf<Polyline>()
-        if (state.points.isNotEmpty()) {
-            val segments = buildSegmentsFromPoints(state.points)
-
-            for (segment in segments) {
-                if (segment.points.isNotEmpty()) {
-                    // La couleur d'enregistrement du thème prime sur tout : c'est le
-                    // seul signal qui distingue la trace en train de s'écrire.
-                    val trackLineColor = if (state.isCurrentTracking) {
-                        state.themeColors?.recording ?: Color.parseColor("#E4572E")
-                    } else {
-                        TrackStylePreferences.resolveTrackColor(
-                            displayColor = state.displayColor,
-                            sourceColor = segment.sourceColor ?: state.sourceColor,
-                            isImported = state.isImported,
-                            isMerged = state.isMerged
-                        )
-                    }
-
-                    val polyline = Polyline().apply {
-                        outlinePaint.color = trackLineColor
-                        outlinePaint.strokeWidth = state.strokeWidth
-                        outlinePaint.strokeCap = Paint.Cap.ROUND
-                        setPoints(segment.points)
-                    }
-                    buildList.add(polyline)
-                }
+        for (segment in buildSegmentsFromPoints(drawn)) {
+            if (segment.points.isNotEmpty()) {
+                buildList.add(mainPolyline(state, segment.sourceColor).apply { setPoints(segment.points) })
             }
         }
         cachedPointsPolylines = buildList
         state.cachedPointsPolylines = buildList
+        state.liveDrawnCount = drawn.size
+        state.liveDrawnHead = drawn.firstOrNull()
+        state.liveDrawnLast = drawn.lastOrNull()
     }
 
-    if (cachedPointsPolylines != null) {
-        map.overlays.addAll(cachedPointsPolylines)
-    }
+    map.overlays.addAll(cachedPointsPolylines)
 
-    // 3. Draw markers. Les objets Marker sont refaits à chaque appel (légers),
-    // mais leur icône de position — coûteuse à dessiner — est mise en cache
-    // dans MapState par blueDotIcon() : voir sa raison d'être plus haut.
+    // 3. Le bout de trace qui rejoint le point bleu, sous les repères.
+    liveTailOverlay(state)?.let { map.overlays.add(it) }
+
+    // 4. Repères. Les objets Marker sont refaits à chaque appel (légers), sauf le point
+    // bleu, gardé pour que chaque image le déplace ; son icône est mise en cache dans
+    // MapState par blueDotIcon() : voir sa raison d'être plus haut.
     drawMarkers(map, state)
+}
+
+/**
+ * Une image du glissement : avance la position et le cap affichés ([PositionGlide]), y pose
+ * le point bleu et le bout de trace qui le rejoint, tourne la carte et, en mode focus, la
+ * centre dessus. Renvoie vrai tant que quelque chose bouge encore, donc tant qu'il reste des
+ * images à dessiner.
+ */
+private fun glideFrame(map: MapView, state: MapState, now: Long): Boolean {
+    val glide = state.glide
+    state.pendingFix?.let { fix ->
+        state.pendingFix = null
+        val first = !glide.hasPosition
+        glide.moveTo(fix.latitude, fix.longitude, now)
+        // Première position en mode focus : la caméra la rejoint comme à l'appui sur
+        // « localiser », au lieu d'y sauter.
+        if (first && state.following) state.catchUpRequested = true
+    }
+    state.pendingBearing?.let { target ->
+        state.pendingBearing = null
+        glide.turnTo(target, now)
+    }
+    var busy = glide.advance(now)
+    if (!map.isLayoutOccurred) return true
+
+    if (state.currentUserLocation != null && glide.hasPosition) {
+        val shown = GeoPoint(glide.latitude, glide.longitude)
+        state.positionMarker?.position = shown
+        val from = state.tailFrom
+        val tail = state.liveTail
+        if (from != null && tail != null) tail.setPoints(listOf(GeoPoint(from.latitude, from.longitude), shown))
+    }
+
+    val orientation = if (state.mapMode == "2d") 0f else -(glide.bearing ?: 0f)
+    val turned = state.mapMode != "2d" && kotlin.math.abs(map.mapOrientation - orientation) > 0.01f
+
+    val target = if (state.following) followTarget(state) else null
+    if (target != null) {
+        var lat = target.latitude
+        var lon = target.longitude
+        if (state.catchUpRequested) {
+            state.catchUpRequested = false
+            // Un fling encore en cours se battrait avec la caméra.
+            map.scroller?.forceFinished(true)
+            state.catchUpFrom = if (withinCatchUpRange(map, target)) {
+                val center = map.mapCenter
+                GeoPoint(center.latitude, center.longitude)
+            } else null
+            state.catchUpStart = now
+        }
+        state.catchUpFrom?.let { from ->
+            val u = ((now - state.catchUpStart).toDouble() / CATCH_UP_NANOS).coerceIn(0.0, 1.0)
+            // Accélère puis freine, comme l'animation d'osmdroid qu'il remplace ; la cible
+            // bouge pendant ce temps, et la caméra la rejoint à sa vitesse.
+            val e = (1 - kotlin.math.cos(Math.PI * u)) / 2
+            lat = from.latitude + (lat - from.latitude) * e
+            lon = from.longitude + (lon - from.longitude) * e
+            if (u >= 1.0) state.catchUpFrom = null else busy = true
+        }
+        // La projection est refaite par setExpectedCenter : inutile de redemander une mise
+        // en page à chaque image, ce que fait l'orientation posée seule.
+        if (turned) map.setMapOrientation(orientation, false)
+        state.programmaticMove = true
+        try {
+            map.setExpectedCenter(GeoPoint(lat, lon))
+        } finally {
+            state.programmaticMove = false
+        }
+    } else if (turned) {
+        // Hors suivi, la carte peut être sous le doigt ou lancée : on ne touche pas à son
+        // centre, seule la mise en page refait la projection.
+        map.setMapOrientation(orientation)
+    }
+    map.invalidate()
+    return busy
+}
+
+/** Ce que la caméra suit en mode focus : le point bleu, ou à défaut la fin de la trace. */
+private fun followTarget(state: MapState): GeoPoint? {
+    val glide = state.glide
+    val located = state.currentUserLocation != null && glide.hasPosition
+    return when {
+        state.isCurrentTracking && located -> GeoPoint(glide.latitude, glide.longitude)
+        state.points.isNotEmpty() -> state.points.last().let { GeoPoint(it.latitude, it.longitude) }
+        located -> GeoPoint(glide.latitude, glide.longitude)
+        else -> null
+    }
+}
+
+/** Vrai si [target] est assez près du centre de la carte pour que la caméra y glisse. */
+private fun withinCatchUpRange(map: MapView, target: GeoPoint): Boolean {
+    val projection = map.projection
+    val center = projection.toPixels(map.mapCenter, null)
+    val point = projection.toPixels(target, null)
+    val distance = kotlin.math.hypot((point.x - center.x).toDouble(), (point.y - center.y).toDouble())
+    return distance <= CATCH_UP_MAX_SCREENS * maxOf(map.width, map.height)
 }
 
 private fun rebuildMapOverlays(map: MapView, state: MapState, isZoomedOut: Boolean) {

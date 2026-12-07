@@ -53,6 +53,10 @@ import kotlinx.coroutines.Dispatchers
  * régulier tant qu'il en arrive, et laisse passer la dernière une fois le flux tari.
  * Un flux continu ne peut donc plus l'affamer, et une carte qui s'arrête est quand
  * même servie.
+ *
+ * Depuis, le suivi automatique ne republie plus la zone à chaque image (voir
+ * `MapViewContainer`, « la carte suit sans à-coups ») ; `sample` reste juste pour une
+ * carte lancée au doigt, qu'osmdroid anime de la même façon.
  */
 private const val VIEWPORT_SAMPLE_MS = 500L
 
