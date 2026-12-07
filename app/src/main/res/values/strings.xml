@@ -400,6 +400,11 @@
     <string name="rel_1_0_a">Première version stable</string>
     <string name="rel_2_1_0_a">L\'application suit la langue du téléphone, en 11 langues</string>
     <string name="rel_2_1_0_b">Les notes de version s\'affichent dans votre langue</string>
+    <string name="rel_2_6_1_a">Carte : en se déplaçant, le point bleu glisse au lieu de sauter et la carte le suit sans à-coups, rotation comprise en mode «\u00A0Direction\u00A0»</string>
+    <string name="rel_2_6_1_b">L\'onglet «\u00A0Enregistrer\u00A0» s\'appelle désormais «\u00A0Carte\u00A0»</string>
+    <string name="rel_2_6_1_c">Écran partagé et téléphone à l\'horizontale : plus rien de caché (boutons de la carte, import, feuilles qui défilent)</string>
+    <string name="rel_2_6_1_d">Tablettes et téléphones pliants : écrans adaptés (Galaxy Fold et Flip, mode Flex, liste et fiche côte à côte sur tablette), et plier ou déplier ne referme plus rien</string>
+    <string name="rel_2_6_1_e">Barre de navigation : l\'icône d\'un onglet glisse au lieu de sauter</string>
     <string name="rel_2_6_a">Import : un parcours importé s\'affiche tout de suite sur la carte</string>
     <string name="rel_2_6_b">Carte : l\'orientation se règle en «\u00A0Nord\u00A0» ou «\u00A0Direction\u00A0», au lieu de «\u00A02D\u00A0» et «\u00A03D\u00A0»</string>
     <string name="rel_2_6_c">Démarrage : le tracé de l\'icône se dessine à l\'ouverture de l\'application (Android 12 et plus)</string>
