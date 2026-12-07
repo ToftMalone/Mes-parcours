@@ -36,7 +36,7 @@ private const val TABLETTE_PAYSAGE = "w1280dp-h800dp-xlarge-notlong-notround-any
 
 /**
  * Pliants (Galaxy Fold, Flip) : plier ou déplier change la taille de l'écran, et Android
- * recréait l'activité. L'appli repartait alors sur Enregistrer : fiche refermée, outil
+ * recréait l'activité. L'appli repartait alors sur la carte : fiche refermée, outil
  * refermé, points posés sur la carte perdus. Le premier test échoue sur l'ancien
  * manifeste ; les deux suivants, sur l'ancien état non sauvegardé. Le dernier : sur une
  * tablette tenue à l'horizontale, la fiche s'ouvre à côté de la liste au lieu de la

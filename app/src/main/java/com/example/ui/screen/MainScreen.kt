@@ -162,7 +162,7 @@ fun MainScreen(
 
         // C'est cette réponse — accordée ou non — qui referme l'écran de bienvenue :
         // le choix de l'utilisateur est fait, il peut voir l'application. Il pourra
-        // toujours accorder la permission plus tard depuis l'onglet Enregistrer.
+        // toujours accorder la permission plus tard depuis l'onglet Carte.
         if (!onboardingCompleted) {
             com.example.util.OnboardingPreferences.setCompleted(context)
             onboardingCompleted = true
@@ -393,9 +393,12 @@ fun MainScreen(
     }
 
     // Gardés si Android recrée l'activité (le téléphone change de thème, l'appli revient
-    // après avoir été arrêtée) : sans cela, elle repartait sur Enregistrer, fiche refermée.
+    // après avoir été arrêtée) : sans cela, elle repartait sur la carte, fiche refermée.
     // Plier ou déplier un pliant ne la recrée plus du tout (configChanges du manifeste).
-    var currentTab by rememberSaveable { mutableStateOf("enregistrer") }
+    var currentTab by rememberSaveable { mutableStateOf("carte") }
+    // Un onglet gardé sous un nom que plus rien ne reconnaît (« enregistrer », avant que
+    // l'onglet ne devienne « Carte ») laisserait l'écran vide : retour à la carte.
+    if (currentTab !in TAB_ORDER) currentTab = "carte"
     var viewingDetailedTrackId by rememberSaveable { mutableStateOf<Long?>(null) }
     // Parcours ouvert depuis sa carte de l'historique (voir `trackContainer`).
     var containerFor by remember { mutableStateOf<Long?>(null) }
@@ -412,10 +415,10 @@ fun MainScreen(
         configuration.screenWidthDp >= TWO_PANE_MIN_WIDTH_DP &&
         configuration.screenHeightDp >= TWO_PANE_MIN_HEIGHT_DP
 
-    // Le retour système ramène à l'onglet Enregistrer depuis les autres onglets
-    if (viewingDetailedTrackId == null && currentTab != "enregistrer") {
+    // Le retour système ramène à l'onglet Carte depuis les autres onglets
+    if (viewingDetailedTrackId == null && currentTab != "carte") {
         BackHandler {
-            currentTab = "enregistrer"
+            currentTab = "carte"
         }
     }
     // … et referme d'abord la fiche ouverte à côté de la liste.
@@ -545,7 +548,7 @@ fun MainScreen(
                     onBackClick = { viewingDetailedTrackId = null },
                     onResumeTrack = {
                         viewingDetailedTrackId = null
-                        currentTab = "enregistrer"
+                        currentTab = "carte"
                     },
                     // Le dock reste affiché par-dessus la fiche : elle s'arrête au-dessus de lui.
                     modifier = modifier
@@ -585,8 +588,8 @@ fun MainScreen(
                     ) { tab ->
                     tabStates.SaveableStateProvider(tab) {
                     when (tab) {
-                        "enregistrer" -> {
-                            TrackingTab(
+                        "carte" -> {
+                            MapTab(
                                 viewModel = viewModel,
                                 hasLocationPermission = hasLocationPermission,
                                 onRequestPermission = {
@@ -621,7 +624,7 @@ fun MainScreen(
                                 // gère lui-même ses marges plutôt que de s'arrêter net
                                 // au-dessus d'elle.
                                 contentPadding = innerPadding,
-                                onOpenRecording = { currentTab = "enregistrer" },
+                                onOpenRecording = { currentTab = "carte" },
                                 onOpenTools = { currentTab = "outils" },
                                 onNavigateToDetails = { id ->
                                     viewingDetailedTrackId = id
@@ -633,7 +636,7 @@ fun MainScreen(
                                 },
                                 onResumeTrack = {
                                     viewingDetailedTrackId = null
-                                    currentTab = "enregistrer"
+                                    currentTab = "carte"
                                 }
                             )
                             if (paneDetail) {
@@ -643,7 +646,7 @@ fun MainScreen(
                                     onClose = { viewingDetailedTrackId = null },
                                     onResumeTrack = {
                                         viewingDetailedTrackId = null
-                                        currentTab = "enregistrer"
+                                        currentTab = "carte"
                                     },
                                     modifier = Modifier.weight(1f).fillMaxHeight()
                                 )
@@ -759,7 +762,7 @@ fun MainScreen(
 }
 
 /** Ordre des onglets dans le dock : le nouvel onglet arrive du côté de son bouton. */
-private val TAB_ORDER = listOf("enregistrer", "historique", "outils", "parametres")
+private val TAB_ORDER = listOf("carte", "historique", "outils", "parametres")
 
 /** Largeur d'écran à partir de laquelle l'historique et la fiche se mettent côte à côte. */
 private const val TWO_PANE_MIN_WIDTH_DP = 840

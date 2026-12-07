@@ -314,7 +314,7 @@ class InterfaceRegressionTest {
      */
     @Test
     fun le_dock_recentre_l_icone_de_l_onglet_quitte_sans_saut() {
-        var tab by androidx.compose.runtime.mutableStateOf("enregistrer")
+        var tab by androidx.compose.runtime.mutableStateOf("carte")
         compose.setContent {
             MyApplicationTheme(darkTheme = false) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -329,12 +329,12 @@ class InterfaceRegressionTest {
         compose.mainClock.advanceTimeBy(3_000)
         compose.onNodeWithTag("tab_button_history").performClick()
         // Réduit, l'onglet quitté se nomme par son icône : c'est elle qu'on suit.
-        val label = ApplicationProvider.getApplicationContext<Context>().getString(com.example.R.string.nav_record)
+        val label = ApplicationProvider.getApplicationContext<Context>().getString(com.example.R.string.nav_map)
         fun iconInTab(): Float? {
             val icons = compose.onAllNodes(androidx.compose.ui.test.hasContentDescription(label), useUnmergedTree = true)
                 .fetchSemanticsNodes()
             val icon = icons.singleOrNull() ?: return null
-            val tabNode = compose.onNodeWithTag("tab_button_tracking").fetchSemanticsNode()
+            val tabNode = compose.onNodeWithTag("tab_button_map").fetchSemanticsNode()
             return icon.positionInRoot.x - tabNode.positionInRoot.x
         }
         val positions = (1..40).mapNotNull {

@@ -78,7 +78,7 @@ class SuiviCarteTest {
         val viewports: Int
     )
 
-    /** Une carte de l'onglet Enregistrer, pilotée image par image. */
+    /** Une carte de l'onglet Carte, pilotée image par image. */
     private inner class Scene(
         mapMode: String,
         val zoom: Double,

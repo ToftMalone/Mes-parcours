@@ -142,13 +142,13 @@ enum class AlertState {
 private enum class ControlsMode { IDLE, CHOICE, RECORDING, PAUSED }
 
 /**
- * Écran « Enregistrer » : la carte plein écran, et par-dessus, comme sur la maquette,
- * la pastille d'état du GPS, le bouton de fond de carte, la carte de statistiques et
- * le bouton principal qui se transforme d'un état à l'autre (Démarrer → choix →
- * Pause/Arrêter → Reprendre/Arrêter).
+ * Onglet « Carte » (appelé « Enregistrer » jusqu'après la 2.6) : la carte plein écran,
+ * et par-dessus, comme sur la maquette, la pastille d'état du GPS, le bouton de fond de
+ * carte, la carte de statistiques et le bouton principal qui se transforme d'un état à
+ * l'autre (Démarrer → choix → Pause/Arrêter → Reprendre/Arrêter).
  */
 @Composable
-fun TrackingTab(
+fun MapTab(
     viewModel: TrackViewModel,
     hasLocationPermission: Boolean,
     onRequestPermission: () -> Unit,
@@ -294,7 +294,7 @@ fun TrackingTab(
         MapViewContainer(
             points = livePoints,
             modifier = (if (tabletop != null) Modifier.fillMaxWidth().height(tabletop.first) else Modifier.fillMaxSize())
-                .testTag("tracking_map"),
+                .testTag("main_map"),
             isInteractivityEnabled = true,
             recenterTrigger = recenterTrigger,
             currentUserLocation = currentUserLocation,

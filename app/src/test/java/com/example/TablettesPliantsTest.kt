@@ -39,7 +39,7 @@ import com.example.ui.component.StatsPanelMaxWidth
 import com.example.ui.component.aboveDock
 import com.example.ui.screen.DetailView
 import com.example.ui.screen.HistoryTab
-import com.example.ui.screen.TrackingTab
+import com.example.ui.screen.MapTab
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.viewmodel.TrackViewModel
 import com.example.util.FormatUtils
@@ -231,8 +231,8 @@ class TablettesPliantsTest {
     @Test
     fun tablette_le_bandeau_des_statistiques_ne_traverse_plus_l_ecran() {
         repository.updateGpsStatus(com.example.data.model.GpsStatus.FOUND)
-        docked("enregistrer") { m ->
-            TrackingTab(viewModel = viewModel, hasLocationPermission = true, onRequestPermission = {}, modifier = m)
+        docked("carte") { m ->
+            MapTab(viewModel = viewModel, hasLocationPermission = true, onRequestPermission = {}, modifier = m)
         }
         waitForTag("live_stats_panel")
         compose.waitForIdle()
@@ -272,9 +272,9 @@ class TablettesPliantsTest {
             CompositionLocalProvider(LocalFoldPosture provides FoldPosture.Tabletop(hingeTop, hingeBottom)) {
                 MyApplicationTheme(darkTheme = false) {
                     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                        TrackingTab(viewModel = viewModel, hasLocationPermission = true, onRequestPermission = {}, modifier = Modifier.fillMaxSize())
+                        MapTab(viewModel = viewModel, hasLocationPermission = true, onRequestPermission = {}, modifier = Modifier.fillMaxSize())
                         FloatingDockHost(visible = true, modifier = Modifier.align(Alignment.BottomCenter)) { m ->
-                            FloatingDock(currentTab = "enregistrer", onTabSelected = {}, showUpdateBadge = false, modifier = m)
+                            FloatingDock(currentTab = "carte", onTabSelected = {}, showUpdateBadge = false, modifier = m)
                         }
                     }
                 }
@@ -282,7 +282,7 @@ class TablettesPliantsTest {
         }
         waitForTag("stop_fab")
         compose.waitForIdle()
-        assertTrue("la carte passe sous la charnière", bounds("tracking_map").bottom <= hingeTop + 1f)
+        assertTrue("la carte passe sous la charnière", bounds("main_map").bottom <= hingeTop + 1f)
         assertTrue("les chiffres restent sur la carte", bounds("live_stats_panel").top >= hingeBottom)
         listOf("stop_fab", "pause_resume_fab", "map_tools_toggle").forEach {
             assertTrue("$it reste sur la moitié haute", bounds(it).top >= hingeBottom)
@@ -293,12 +293,12 @@ class TablettesPliantsTest {
     @Test
     fun flip_a_plat_rien_ne_change() {
         repository.updateGpsStatus(com.example.data.model.GpsStatus.FOUND)
-        docked("enregistrer") { m ->
-            TrackingTab(viewModel = viewModel, hasLocationPermission = true, onRequestPermission = {}, modifier = m)
+        docked("carte") { m ->
+            MapTab(viewModel = viewModel, hasLocationPermission = true, onRequestPermission = {}, modifier = m)
         }
         waitForTag("live_stats_panel")
         compose.waitForIdle()
-        val map = bounds("tracking_map")
+        val map = bounds("main_map")
         val screen = compose.onRoot(useUnmergedTree = true).fetchSemanticsNode().box()
         assertEquals("la carte ne prend plus tout l'écran", screen.height, map.height, 1f)
         assertTrue("les chiffres ne sont plus en haut", bounds("live_stats_panel").top < px(120f))

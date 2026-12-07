@@ -7,7 +7,7 @@ import androidx.compose.runtime.compositionLocalOf
  *
  * [Tabletop] : à moitié plié, charnière à l'horizontale — un Galaxy Flip posé sur une
  * table ou sur un support, un Galaxy Fold tenu à l'horizontale et plié (le « mode Flex »
- * de Samsung). Enregistrer met alors la carte sur la moitié haute, les chiffres et les
+ * de Samsung). L'onglet Carte met alors la carte sur la moitié haute, les chiffres et les
  * boutons sur la moitié basse, à la demande de l'auteur. Positions en pixels de la
  * fenêtre, celle-là même où se dessine Compose (affichage bord à bord).
  */

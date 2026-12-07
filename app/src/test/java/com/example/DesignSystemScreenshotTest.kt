@@ -63,8 +63,8 @@ class DesignSystemScreenshotTest {
             verticalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.padding(vertical = 8.dp)
         ) {
-            for (tab in listOf("enregistrer", "historique", "outils", "parametres")) {
-                FloatingDock(currentTab = tab, onTabSelected = {}, showUpdateBadge = tab != "parametres", isRecording = tab != "enregistrer")
+            for (tab in listOf("carte", "historique", "outils", "parametres")) {
+                FloatingDock(currentTab = tab, onTabSelected = {}, showUpdateBadge = tab != "parametres", isRecording = tab != "carte")
             }
         }
     }

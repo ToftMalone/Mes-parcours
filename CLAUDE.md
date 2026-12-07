@@ -99,7 +99,7 @@ garde dehors.
 ## Carte du code
 
 ```
-MainActivity ──> MainScreen ──> 4 onglets : TrackingTab · HistoryTab · ToolsTab · SettingsTab
+MainActivity ──> MainScreen ──> 4 onglets : MapTab · HistoryTab · ToolsTab · SettingsTab
                      └────────> DetailView (recouvre les onglets quand un parcours est ouvert)
 
 TrackViewModel (unique, créé par TrackViewModel.Factory)
@@ -523,7 +523,7 @@ garde deux parcours là où l'on en voulait un. Refusé s'il reste moins de deux
 
 Demandé par le père de l'auteur : « une fonction supprimer un morceau de trace
 directement sur la carte en faisant un appui prolongé » — la carte principale, onglet
-Enregistrer. `MapViewContainer` reconnaît l'appui long (`trackLongPressDetector`, un
+Carte. `MapViewContainer` reconnaît l'appui long (`trackLongPressDetector`, un
 `GestureDetector` branché sur le même écouteur de toucher, qui ne consomme rien ; un
 second doigt annule) sur un tracé superposé dessiné, à 28 dp près, en projetant l'appui
 sur le segment le plus proche (`PortionBound.nearest`) et en comparant en mètres —
@@ -983,14 +983,16 @@ tiennent toujours :
   l'auteur : pilule de 64 dp à 28 dp au-dessus de la barre système, onglet actif élargi à 128 dp avec son libellé, écrasement au changement
   d'onglet, montée et descente animées. Tailles, ressorts et durées sont ceux du
   cahier des charges, à ne pas retoucher à l'œil. Adaptations : **pas de bouton rond de tête**,
-  « Enregistrer » est un onglet comme les autres, qui se marque et affiche son libellé
+  « Carte » est un onglet comme les autres, qui se marque et affiche son libellé
   (à la demande de l'auteur ; la grille et la croix du modèle n'avaient rien à ouvrir ni
   à fermer ici, et quatre onglets plus ce bouton dépasseraient 360 dp), Material Icons
-  au lieu de la police Material Symbols. **Cet onglet s'appelle « Carte » dans le dock**
-  depuis l'après-2.6, à la demande de l'auteur (`nav_record`, seul texte changé ; icône
-  d'enregistrement gardée). Ce document, le code (`TrackingTab`, clé `enregistrer`,
-  `tab_button_tracking`) et les captures (`enregistrer_*`) l'appellent encore Enregistrer ;
-  les boutons « Enregistrer » des feuilles sont un autre texte, inchangé. **Il ne disparaît jamais**, à la demande de l'auteur
+  au lieu de la police Material Symbols. **Cet onglet s'appelait « Enregistrer »** jusqu'après
+  la 2.6 ; renommé « Carte » partout à la demande de l'auteur : texte du dock (`nav_map`),
+  code (`MapTab`, clé d'onglet `carte`, `tab_button_map`, carte `main_map`), captures
+  (`carte_*`), documentation. Icône d'enregistrement gardée. Un onglet restauré sous l'ancien
+  nom revient à la carte (`MainScreen`). Restent « Enregistrer » au sens d'enregistrer : les
+  boutons qui enregistrent un fichier, `TrackingService`, `isTracking`, et la note de version
+  de la 2.3.17, qui décrit l'application d'alors. **Il ne disparaît jamais**, à la demande de l'auteur
   (le cahier des charges le cachait dans les outils et les réglages) : posé hors de la
   transition de `MainScreen`, il reste sur la fiche d'un parcours (un onglet touché la
   referme), dans un outil ouvert et dans les pages de réglages, qui s'arrêtent
@@ -1014,7 +1016,7 @@ tiennent toujours :
 - Chaque écran a été refait dans son fichier : `HistoryTab`, `DetailView`,
   `ToolsTab`, `SettingsTab` (avec les pages « Nouveautés » et « À propos »),
   `UpdatePrompt` (étapes en feuilles du bas), `WelcomeScreen` (trois pages),
-  `TrackingTab` et les calques de `MapViewContainer` (repères aux couleurs du thème,
+  `MapTab` et les calques de `MapViewContainer` (repères aux couleurs du thème,
   bandeau des tracés masqués, dialogue « Forcer l'affichage »).
 
 **Animations ajoutées après la 2.3.18**, à la demande de l'auteur, là où un écran
@@ -1078,7 +1080,7 @@ changeait d'un coup :
   Un outil toutes les 2 s, de haut en bas, chacun une fois toutes les 8 s ; le premier
   attend la fin du changement d'onglet (600 ms). Au repos le reste du temps, et à
   l'instant zéro (captures).
-- **Pas de motif sur « Enregistrer »**, ni sur un écran qui reste affiché des heures :
+- **Pas de motif sur « Carte »**, ni sur un écran qui reste affiché des heures :
   un motif fait redessiner la fenêtre à chaque image tant qu'il est visible, et
   l'écran ne s'éteint jamais dans l'application (`FLAG_KEEP_SCREEN_ON`). Compose 1.7,
   celui du projet, n'offre aucun moyen de réduire la cadence d'une animation (vérifié :
@@ -1221,7 +1223,7 @@ fait pas :
   suivante — pas de téléchargement hors de l'application.
 - **Tunnel** : la ligne « Sombre dans les tunnels » n'apparaît qu'en mode solaire,
   seul mode où elle agit.
-- **Écran Enregistrer : disposition et tailles d'avant.** L'auteur a gardé le dessin
+- **Onglet Carte : disposition et tailles d'avant.** L'auteur a gardé le dessin
   de la maquette (couleurs, polices, formes, ombres), mais voulu retrouver **la
   place et la taille** des éléments d'avant. Un bandeau de statistiques d'une seule
   rangée en haut (vitesse et altitude, puis distance, vitesse et altitude pendant
@@ -1238,7 +1240,7 @@ fait pas :
 - **Alertes de signal GPS : déployées depuis le point du GPS.** À la demande de
   l'auteur, l'alerte « Signal GPS trouvé / perdu » naît du petit point d'état de la
   carte de statistiques, grandit en cercle jusqu'à couvrir le bloc, puis s'y replie
-  (`circularReveal` dans `TrackingTab`, un découpage au dessin). L'alerte ne porte pas
+  (`circularReveal` dans `MapTab`, un découpage au dessin). L'alerte ne porte pas
   d'ombre : rien à trancher (voir « L'ombre tranchée »).
 - **Point de position : bleu**, pas la couleur du thème (`POSITION_DOT_BLUE` dans
   `MapViewContainer`, #1A73E8 — le bleu de Google Maps d'avant la refonte). Demandé
@@ -1276,7 +1278,7 @@ réseau) et ombres peu fidèles.
 ## Fenêtre basse : écran partagé et paysage
 
 Rapporté par l'auteur après la 2.6, captures d'un écran partagé à l'appui (environ
-411 × 413 dp) : les boutons d'Enregistrer montaient sur la carte de statistiques, le
+411 × 413 dp) : les boutons de l'onglet Carte montaient sur la carte de statistiques, le
 bouton d'import de l'historique couvrait le premier parcours, menu ⋮ compris, l'écran
 vide de l'historique s'écrasait (sa colonne, plus haute que sa place, réduisait titre,
 phrase et bouton à une hauteur nulle ; seul le halo restait, posé sur les catégories),
@@ -1292,7 +1294,7 @@ près, avant et après). Il a refusé de rapprocher le dock du bas dans une fen�
   `ResumeTrackPickerSheet`) passe `scrollable = false` : une liste sans borne qui défile
   dans une colonne qui défile fait planter Compose ; une liste bornée
   (`heightIn(max = …)`) peut rester dans une feuille qui défile.
-- **Enregistrer** : `MapButtonsLayout` (`TrackingTab`) pose les boutons de bas en haut,
+- **Carte** : `MapButtonsLayout` (`MapTab`) pose les boutons de bas en haut,
   en colonnes de droite à gauche, jamais au-dessus du bas de la carte de statistiques ni
   du bandeau des tracés masqués (`onZoomBannerBottom` de `MapViewContainer`). Le bouton
   principal reste en bas à droite, toutes les tailles restent celles d'avant ; sur un
@@ -1302,7 +1304,7 @@ près, avant et après). Il a refusé de rapprocher le dock du bas dans une fen�
   la loupe (déplier ne change ni les colonnes ni la flèche sous le doigt), et centré en
   entier il faisait descendre la flèche sur le dock.
 - **À côté du dock quand la largeur le permet** (paysage, tablette), à la demande de
-  l'auteur : les boutons d'Enregistrer et le bouton d'import se posent à droite du dock,
+  l'auteur : les boutons de l'onglet Carte et le bouton d'import se posent à droite du dock,
   centrés sur lui. `FloatingDock.kt` expose `DockWidth` (306 dp), `DockHeight`,
   `DockBottomMargin` et `spaceBesideDock`. La place se compte entre les barres de
   navigation, comme le dock ; pour l'import, le trou de l'appareil photo de ce côté
@@ -1357,7 +1359,7 @@ après). Pas proposé : une barre de navigation latérale à la place du dock su
 1. **Plier, déplier, partager l'écran ne recrée plus l'activité.** Passer de l'écran
    extérieur du Fold à l'écran intérieur change la taille **et la plus petite largeur** de
    l'écran ; `configChanges` ne déclarait que `orientation|screenSize`, si bien qu'Android
-   recréait l'activité : retour sur Enregistrer, fiche et outil refermés, points posés sur
+   recréait l'activité : retour sur la carte, fiche et outil refermés, points posés sur
    la carte d'un outil perdus. `smallestScreenSize|screenLayout` s'y ajoutent, et Compose
    suit la nouvelle taille de lui-même. Pour les recréations qui restent (thème d'Android
    changé, processus tué en arrière-plan puis rouvert…), l'onglet, la fiche ouverte,
@@ -1376,7 +1378,7 @@ après). Pas proposé : une barre de navigation latérale à la place du dock su
    compris) et accueil se resserrent au milieu — `Modifier.readableWidth()`, posé après le
    `verticalScroll` pour que la page défile sur toute la largeur ; la liste de
    l'historique par une marge (`readableInset`), son en-tête défilant avec elle. Le
-   bandeau des statistiques d'Enregistrer s'arrête à 600 dp (`StatsPanelMaxWidth`), le
+   bandeau des statistiques de l'onglet Carte s'arrête à 600 dp (`StatsPanelMaxWidth`), le
    bandeau des tracés masqués aussi, aligné sous lui. Vaut pour une tablette, le Fold
    ouvert à l'horizontale et un téléphone couché (environ 900 dp) ; pas pour un téléphone
    en portrait ni pour le Fold ouvert à la verticale (690 dp).
@@ -1400,12 +1402,12 @@ après). Pas proposé : une barre de navigation latérale à la place du dock su
    portrait, elle recouvre les onglets comme sur un téléphone. Une fiche ouverte ailleurs
    (outil, fin d'un enregistrement) recouvre toujours les onglets.
 7. **Mode Flex** (Galaxy Flip ou Fold posé à moitié plié, charnière à l'horizontale) :
-   Enregistrer met la carte sur la moitié haute, la carte de statistiques et les boutons sur
+   l'onglet Carte met la carte sur la moitié haute, la carte de statistiques et les boutons sur
    la moitié basse, celle qu'on touche sans faire basculer l'écran. La posture vient de
    Jetpack WindowManager (`androidx.window` 1.5.1, `MainActivity.foldPostures` : un
    `FoldingFeature` à moitié plié et horizontal), publiée par `LocalFoldPosture`
    (`ui/component/FoldPosture.kt`) avec la charnière en pixels de la fenêtre, que
-   `TrackingTab` ramène dans son propre repère. Seulement si la moitié haute fait au moins
+   `MapTab` ramène dans son propre repère. Seulement si la moitié haute fait au moins
    160 dp (`TABLETOP_MIN_MAP_HEIGHT`). Un téléphone ordinaire, ou un système sans les
    extensions de fenêtre, reste « à plat », sans erreur. Journal : étiquette « Pliant »
    (« Posé à moitié plié : charnière de … à … px », « À plat »). La fiche et les outils
@@ -1429,8 +1431,8 @@ par `ActivityScenario.recreate()` ; la posture en fournissant
 `LocalFoldPosture provides FoldPosture.Tabletop(…)`, sans l'outillage de test de
 WindowManager. `ScreensScreenshotTest` photographie les volets de la tablette
 (`tablette_deux_volets`), la fiche du Fold à l'horizontale (`detail_fold_horizontal`) et le
-mode Flex du Flip (`enregistrer_mode_flex`) et du Fold tenu à l'horizontale
-(`enregistrer_mode_flex_fold`), chacun avec son propre `@Config`.
+mode Flex du Flip (`carte_mode_flex`) et du Fold tenu à l'horizontale
+(`carte_mode_flex_fold`), chacun avec son propre `@Config`.
 
 **Photographier ces tailles**, comme pour la fenêtre basse, en remplaçant les `qualifiers`
 de `ScreensScreenshotTest` : `w344dp-h882dp-normal-long-notround-any-port-420dpi-keyshidden-nonav`
@@ -1490,7 +1492,7 @@ s'additionnaient.
 - **La trace en direct s'arrête au point bleu** (`liveTrail`) : elle va jusqu'à
   l'avant-dernière position, et un bout (`liveTail`) la relie au point, image après image.
   Sans cela elle dépasserait le point de plusieurs dizaines de mètres en voiture. Pas de bout
-  en pause ni juste après une reprise (`pausedSinceLastPoint` ; `TrackingTab` passe
+  en pause ni juste après une reprise (`pausedSinceLastPoint` ; `MapTab` passe
   `isPaused`), ni vers un point qui ouvre un tronçon : la règle des tronçons est commune
   (`startsNewSegment`, aussi dans `buildSegmentsFromPoints`).
 - **Une position ne reconstruit plus les calques.** La trace en direct reçoit ses nouveaux
@@ -2521,13 +2523,13 @@ inadvertance :
     `cacheDir/exports` et son entrée `<cache-path>` dans `file_paths.xml`. Ce dernier
     point n'est pas cosmétique : tout chemin déclaré là est exposable via le
     `FileProvider`, et un chemin sans usage est une surface offerte pour rien.
-  - Trois composables jamais appelés de `TrackingTab` : `SportRadarBackground`,
+  - Trois composables jamais appelés de `TrackingTab` (devenu `MapTab`) : `SportRadarBackground`,
     `StatColumn`, `GpsStatusSquare` (environ 270 lignes).
   - `UpdatePrompt.findUpdate`, écrite pour une recherche manuelle qui n'a jamais existé.
   - **L'allure** : `LiveStats.paceMinPerKm` était calculée en trois endroits et
     `FormatUtils.formatPace` n'était appelée nulle part. Aucun écran ne l'affichait.
   - `TrackRepository.getPointsForTrack` et `setLivePoints`, sans appelant.
-  - 55 imports inutilisés, surtout dans `TrackingTab` et `HistoryTab`.
+  - 55 imports inutilisés, surtout dans `TrackingTab` (devenu `MapTab`) et `HistoryTab`.
   - `OsmConfig.init` était appelé deux fois, dans `TrackApplication` puis dans
     `MainActivity` ; le second appel ne faisait rien (garde `isInitialized`).
 - Asset jamais chargé : `france_boundary.geojson`.
@@ -2638,7 +2640,7 @@ déjà avant cet écran.
 (`pref_onboarding_completed`). Elle se pose à l'appui sur « Commencer », que la
 permission demandée à ce moment-là soit accordée ou refusée — le choix de
 l'utilisateur suffit à clore l'accueil, il pourra toujours l'accorder plus tard
-depuis l'onglet Enregistrer.
+depuis l'onglet Carte.
 
 **Reprise obligatoire, comme pour les couleurs par parcours** (voir
 `TrackRepository.backfillDisplayColors`) : sans elle, un utilisateur qui a déjà

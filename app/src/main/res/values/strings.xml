@@ -83,7 +83,7 @@
     <string name="welcome_perm_notifications_title">Notifications</string>
     <string name="welcome_perm_notifications_text">Pour suivre la progression pendant l\'enregistrement et être prévenu des nouvelles versions.</string>
     <string name="welcome_background_hint">Ensuite, nous demanderons la localisation « Tout le temps » pour continuer à enregistrer écran éteint.</string>
-    <string name="nav_record">Carte</string>
+    <string name="nav_map">Carte</string>
     <string name="nav_history">Historique</string>
     <string name="nav_tools">Outils</string>
     <string name="nav_settings">Paramètres</string>

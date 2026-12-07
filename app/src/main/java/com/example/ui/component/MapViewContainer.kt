@@ -476,7 +476,7 @@ fun MapViewContainer(
     zoomBannerTopPadding: androidx.compose.ui.unit.Dp = 110.dp,
     /**
      * Bas du bandeau des tracés masqués, en pixels depuis le haut de la fenêtre, null
-     * quand il n'est pas affiché : l'onglet Enregistrer arrête ses boutons au-dessus, en
+     * quand il n'est pas affiché : l'onglet Carte arrête ses boutons au-dessus, en
      * écran partagé ou en paysage, au lieu de recouvrir « Forcer l'affichage ».
      */
     onZoomBannerBottom: (Float?) -> Unit = {},
@@ -802,7 +802,7 @@ fun MapViewContainer(
         LaunchedEffect(showZoomBanner) { if (!showZoomBanner) currentOnZoomBannerBottom(null) }
         if (showZoomBanner) BoxWithConstraints(Modifier.matchParentSize()) {
             // Sous la carte de statistiques et aligné sur elle : sur tablette, elle se centre
-            // et s'arrête à 600 dp (voir TrackingTab), le bandeau la suit.
+            // et s'arrête à 600 dp (voir MapTab), le bandeau la suit.
             val inset = ((maxWidth - (StatsPanelMaxWidth + 40.dp)) / 2).coerceAtLeast(0.dp)
             val bannerModifier = Modifier
                 .align(Alignment.TopStart)

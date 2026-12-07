@@ -72,8 +72,9 @@ import kotlinx.coroutines.launch
  * (`MainNavigationBar`).
  *
  * Adaptations à l'application, le reste étant à l'identique :
- * - **Pas de bouton rond de tête : « Enregistrer » est un onglet comme les autres**,
- *   qui s'élargit et affiche son libellé quand on y est, à la demande de l'auteur. Le
+ * - **Pas de bouton rond de tête : « Carte » est un onglet comme les autres** (appelé
+ *   « Enregistrer » jusqu'après la 2.6, renommé à la demande de l'auteur), qui
+ *   s'élargit et affiche son libellé quand on y est, à la demande de l'auteur. Le
  *   modèle y mettait une grille, puis une croix pour « fermer la section » :
  *   l'application n'a pas de sections. Une première version en faisait le bouton de la
  *   carte, mais il ne se marquait pas comme les autres onglets. Quatre onglets plus ce
@@ -85,7 +86,7 @@ import kotlinx.coroutines.launch
  * - **Toujours affiché**, à la demande de l'auteur : outils, pages de réglages et fiche
  *   d'un parcours s'arrêtent au-dessus de lui ([aboveDock]).
  * - Pastilles conservées : mise à jour ignorée sur Paramètres, enregistrement en cours
- *   sur « Enregistrer ».
+ *   sur « Carte ».
  */
 
 private val Emphasized = CubicBezierEasing(0.2f, 0f, 0f, 1f)
@@ -130,7 +131,7 @@ private data class DockDestination(
 )
 
 private val TABS = listOf(
-    DockDestination("enregistrer", R.string.nav_record, Icons.Outlined.RadioButtonChecked, Icons.Rounded.RadioButtonChecked, "tab_button_tracking"),
+    DockDestination("carte", R.string.nav_map, Icons.Outlined.RadioButtonChecked, Icons.Rounded.RadioButtonChecked, "tab_button_map"),
     DockDestination("historique", R.string.nav_history, Icons.Outlined.History, Icons.Rounded.History, "tab_button_history"),
     DockDestination("outils", R.string.nav_tools, Icons.Outlined.Handyman, Icons.Rounded.Handyman, "tab_button_tools"),
     DockDestination("parametres", R.string.nav_settings, Icons.Outlined.Settings, Icons.Rounded.Settings, "tab_button_settings")
@@ -183,7 +184,7 @@ fun FloatingDock(
                     // Une fois sur l'onglet, la carte en tête des paramètres prend le relais.
                     showUpdateBadge && tab.route == "parametres" && !selected -> MaterialTheme.colorScheme.error
                     // Enregistrement en cours vu depuis un autre onglet.
-                    isRecording && tab.route == "enregistrer" && !selected -> LocalRecordingColor.current
+                    isRecording && tab.route == "carte" && !selected -> LocalRecordingColor.current
                     else -> null
                 },
                 onClick = { onTabSelected(tab.route) }
@@ -268,7 +269,7 @@ private fun DockTab(
                         badge, container,
                         Modifier.align(Alignment.TopEnd)
                             .then(if (destination.route == "parametres") Modifier.testTag("settings_update_badge") else Modifier),
-                        pulse = destination.route == "enregistrer"
+                        pulse = destination.route == "carte"
                     )
                 }
             }

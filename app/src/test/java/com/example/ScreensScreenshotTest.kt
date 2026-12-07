@@ -26,7 +26,7 @@ import com.example.data.repository.TrackRepository
 import com.example.ui.screen.DetailView
 import com.example.ui.screen.HistoryTab
 import com.example.ui.screen.SettingsTab
-import com.example.ui.screen.TrackingTab
+import com.example.ui.screen.MapTab
 import com.example.data.model.LiveStats
 import com.example.util.update.AvailableUpdate
 import com.example.ui.screen.ToolsTab
@@ -173,7 +173,7 @@ class ScreensScreenshotTest {
 
     /**
      * Charge la liste des parcours avant de composer l'écran. Room la lit en
-     * arrière-plan et la rend par le fil principal : sur l'écran Enregistrer, à côté
+     * arrière-plan et la rend par le fil principal : sur l'onglet Carte, à côté
      * de la carte osmdroid, ce retour n'était pas toujours traité pendant l'attente
      * de Compose, et « Démarrer » touché trop tôt voyait un historique vide — il
      * lançait alors l'enregistrement au lieu d'ouvrir le choix. On s'abonne donc
@@ -251,14 +251,16 @@ class ScreensScreenshotTest {
     @Test fun historique_import() {
         seed()
         repository.showImportProgressForTesting(0.42f)
-        history(false); waitForTag("import_progress")
+        // La liste aussi : sans elle, la capture partait parfois avant le chargement des
+        // parcours, sur l'écran vide (vu en comparant deux séries de captures).
+        history(false); waitForTag("import_progress"); waitForTag("history_list")
         shoot("historique_import", false)
     }
 
     @Test fun historique_import_sombre() {
         seed()
         repository.showImportProgressForTesting(0.42f)
-        history(true); waitForTag("import_progress")
+        history(true); waitForTag("import_progress"); waitForTag("history_list")
         shoot("historique_import", true)
     }
 
@@ -509,7 +511,7 @@ class ScreensScreenshotTest {
     @Test fun accueil_2() { welcome(false, 1); shoot("accueil_2", false) }
     @Test fun accueil_3() { welcome(false, 2); waitForTag("welcome_continue_button"); shoot("accueil_3", false) }
 
-    // --------------------------------------------------------------- Enregistrer
+    // --------------------------------------------------------------------- Carte
 
     private fun recording(dark: Boolean, permission: Boolean = true) {
         repository.updateGpsStatus(com.example.data.model.GpsStatus.FOUND)
@@ -517,8 +519,8 @@ class ScreensScreenshotTest {
         repository.updateAltitude(com.example.util.AltitudeFix(184.0, 3f))
         compose.setContent {
             MyApplicationTheme(darkTheme = dark) {
-                Docked("enregistrer") { m ->
-                    TrackingTab(viewModel = viewModel, hasLocationPermission = permission, onRequestPermission = {}, modifier = m)
+                Docked("carte") { m ->
+                    MapTab(viewModel = viewModel, hasLocationPermission = permission, onRequestPermission = {}, modifier = m)
                 }
             }
         }
@@ -530,37 +532,37 @@ class ScreensScreenshotTest {
         repository.updateLiveStats(LiveStats(durationSec = 1462, distanceMeters = 3440.0, currentSpeedMps = 3.6))
     }
 
-    @Test fun enregistrer_clair() { recording(false); waitForTag("live_stats_panel"); shoot("enregistrer", false) }
-    @Test fun enregistrer_sombre() { recording(true); waitForTag("live_stats_panel"); shoot("enregistrer", true) }
+    @Test fun carte_clair() { recording(false); waitForTag("live_stats_panel"); shoot("carte", false) }
+    @Test fun carte_sombre() { recording(true); waitForTag("live_stats_panel"); shoot("carte", true) }
 
-    @Test fun enregistrer_choix() {
+    @Test fun carte_choix() {
         seed(); preloadTracks(); recording(false); waitForTag("action_fab")
         compose.onNodeWithTag("action_fab").performClick()
         waitForTag("start_new_track_fab")
-        shoot("enregistrer_choix", false)
+        shoot("carte_choix", false)
     }
 
-    @Test fun enregistrer_en_cours() { startLive(false); recording(false); waitForTag("stop_fab"); shoot("enregistrer_en_cours", false) }
-    @Test fun enregistrer_en_cours_sombre() { startLive(false); recording(true); waitForTag("stop_fab"); shoot("enregistrer_en_cours", true) }
+    @Test fun carte_en_cours() { startLive(false); recording(false); waitForTag("stop_fab"); shoot("carte_en_cours", false) }
+    @Test fun carte_en_cours_sombre() { startLive(false); recording(true); waitForTag("stop_fab"); shoot("carte_en_cours", true) }
     /** Téléphone étroit (360 dp) : les quatre colonnes du bandeau doivent tenir. */
     @Config(qualifiers = RobolectricDeviceQualifiers.SmallPhone)
-    @Test fun enregistrer_en_cours_etroit() { startLive(false); recording(false); waitForTag("stop_fab"); shoot("enregistrer_en_cours_etroit", false) }
+    @Test fun carte_en_cours_etroit() { startLive(false); recording(false); waitForTag("stop_fab"); shoot("carte_en_cours_etroit", false) }
 
-    @Test fun enregistrer_pause() { startLive(true); recording(false); waitForTag("stop_fab"); shoot("enregistrer_pause", false) }
+    @Test fun carte_pause() { startLive(true); recording(false); waitForTag("stop_fab"); shoot("carte_pause", false) }
 
-    @Test fun enregistrer_sans_permission() {
+    @Test fun carte_sans_permission() {
         recording(false, permission = false)
         waitForTag("permission_denied_card")
-        shoot("enregistrer_sans_permission", false)
+        shoot("carte_sans_permission", false)
     }
 
-    @Test fun enregistrer_reprise() {
+    @Test fun carte_reprise() {
         seed(); preloadTracks(); recording(false); waitForTag("action_fab")
         compose.onNodeWithTag("action_fab").performClick()
         waitForTag("resume_existing_track_fab")
         compose.onNodeWithTag("resume_existing_track_fab").performClick()
         waitForTag("resume_picker_cancel")
-        shoot("enregistrer_reprise", false)
+        shoot("carte_reprise", false)
     }
 
     // ------------------------------------------------------------ Tablettes et pliants
@@ -594,7 +596,7 @@ class ScreensScreenshotTest {
 
     /** Galaxy Flip posé à moitié plié (mode Flex) : la carte en haut, le reste en bas. */
     @Config(qualifiers = "w411dp-h1006dp-normal-long-notround-any-port-420dpi-keyshidden-nonav")
-    @Test fun enregistrer_mode_flex() {
+    @Test fun carte_mode_flex() {
         startLive(false)
         repository.updateGpsStatus(com.example.data.model.GpsStatus.FOUND)
         repository.updateGpsAccuracy(4f)
@@ -604,19 +606,19 @@ class ScreensScreenshotTest {
         compose.setContent {
             androidx.compose.runtime.CompositionLocalProvider(com.example.ui.component.LocalFoldPosture provides hinge) {
                 MyApplicationTheme(darkTheme = false) {
-                    Docked("enregistrer") { m ->
-                        TrackingTab(viewModel = viewModel, hasLocationPermission = true, onRequestPermission = {}, modifier = m)
+                    Docked("carte") { m ->
+                        MapTab(viewModel = viewModel, hasLocationPermission = true, onRequestPermission = {}, modifier = m)
                     }
                 }
             }
         }
         waitForTag("stop_fab")
-        shoot("enregistrer_mode_flex", false)
+        shoot("carte_mode_flex", false)
     }
 
     /** Galaxy Fold ouvert, tenu à l'horizontale et posé à moitié plié : charnière au milieu. */
     @Config(qualifiers = "w829dp-h690dp-large-notlong-notround-any-land-420dpi-keyshidden-nonav")
-    @Test fun enregistrer_mode_flex_fold() {
+    @Test fun carte_mode_flex_fold() {
         startLive(false)
         repository.updateGpsStatus(com.example.data.model.GpsStatus.FOUND)
         repository.updateGpsAccuracy(4f)
@@ -626,13 +628,13 @@ class ScreensScreenshotTest {
         compose.setContent {
             androidx.compose.runtime.CompositionLocalProvider(com.example.ui.component.LocalFoldPosture provides hinge) {
                 MyApplicationTheme(darkTheme = false) {
-                    Docked("enregistrer") { m ->
-                        TrackingTab(viewModel = viewModel, hasLocationPermission = true, onRequestPermission = {}, modifier = m)
+                    Docked("carte") { m ->
+                        MapTab(viewModel = viewModel, hasLocationPermission = true, onRequestPermission = {}, modifier = m)
                     }
                 }
             }
         }
         waitForTag("stop_fab")
-        shoot("enregistrer_mode_flex_fold", false)
+        shoot("carte_mode_flex_fold", false)
     }
 }

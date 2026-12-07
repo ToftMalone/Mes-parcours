@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.dp
  */
 val ReadableWidth: Dp = 720.dp
 
-/** Largeur au-delà de laquelle le bandeau des statistiques d'Enregistrer s'arrête. */
+/** Largeur au-delà de laquelle le bandeau des statistiques de l'onglet Carte s'arrête. */
 val StatsPanelMaxWidth: Dp = 600.dp
 
 /** Marge qui centre une colonne de [ReadableWidth] dans [width] ; nulle sur téléphone. */

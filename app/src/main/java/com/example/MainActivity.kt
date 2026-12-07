@@ -110,7 +110,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent {
-            // Posture d'un pliant (Galaxy Flip ou Fold à moitié plié) : mode Flex d'Enregistrer.
+            // Posture d'un pliant (Galaxy Flip ou Fold à moitié plié) : mode Flex de l'onglet Carte.
             val posture by remember { foldPostures() }.collectAsState(initial = FoldPosture.Flat)
             CompositionLocalProvider(LocalFoldPosture provides posture) {
                 MyApplicationTheme {

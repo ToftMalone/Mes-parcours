@@ -38,7 +38,7 @@ import com.example.ui.component.FloatingDockHost
 import com.example.ui.component.aboveDock
 import com.example.ui.screen.DetailView
 import com.example.ui.screen.HistoryTab
-import com.example.ui.screen.TrackingTab
+import com.example.ui.screen.MapTab
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.viewmodel.TrackViewModel
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
@@ -65,7 +65,7 @@ private const val PAYSAGE = "w914dp-h411dp-normal-long-notround-any-land-420dpi-
 
 /**
  * Fenêtre basse et paysage, rapportés par l'auteur captures à l'appui : en écran partagé,
- * les boutons d'Enregistrer montaient sur la carte de statistiques, le bouton d'import
+ * les boutons de l'onglet Carte montaient sur la carte de statistiques, le bouton d'import
  * couvrait le premier parcours de l'historique (menu ⋮ compris), l'écran vide débordait
  * sur les catégories et sous le dock, et la fin des feuilles était hors d'atteinte. Chaque
  * test échoue sur le code d'avant la correction ; le dernier vérifie qu'un téléphone en
@@ -150,8 +150,8 @@ class FenetreBasseTest {
         repository.updateAltitude(com.example.util.AltitudeFix(184.0, 3f))
         // Une position connue : le bouton Recentrer s'affiche, un de plus à caser.
         repository.updateUserLocation(TrackPoint(trackId = 0, latitude = 45.76, longitude = 1.86, altitude = 184.0, timestamp = 0))
-        docked("enregistrer") { m ->
-            TrackingTab(viewModel = viewModel, hasLocationPermission = permission, onRequestPermission = {}, modifier = m)
+        docked("carte") { m ->
+            MapTab(viewModel = viewModel, hasLocationPermission = permission, onRequestPermission = {}, modifier = m)
         }
     }
 
@@ -190,7 +190,7 @@ class FenetreBasseTest {
         }
     }
 
-    // ------------------------------------------------------------ Enregistrer
+    // ------------------------------------------------------------------ Carte
 
     @Test
     fun au_choix_les_boutons_restent_entre_les_statistiques_et_le_dock() {
@@ -305,7 +305,7 @@ class FenetreBasseTest {
 
     @Config(qualifiers = PAYSAGE)
     @Test
-    fun en_paysage_les_boutons_d_enregistrer_se_posent_a_cote_du_dock() {
+    fun en_paysage_les_boutons_de_la_carte_se_posent_a_cote_du_dock() {
         startLive(); recording(); waitForTag("stop_fab")
         assertButtonsClear(listOf("map_tools_toggle", "recenter_button", "pause_resume_fab", "stop_fab"), besideDock = true)
         val dock = dock()
