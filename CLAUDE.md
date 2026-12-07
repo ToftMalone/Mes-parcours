@@ -1550,8 +1550,16 @@ pixel par image.
   `TunnelDetectorTest` (6), `MergeTracksTest` (5), `MigrationChainTest` (3), plus trois
   tests d'échafaudage hérités (`ExampleUnitTest`, `ExampleRobolectricTest`,
   `GreetingScreenshotTest` avec Roborazzi).
-  Lancer toutes les suites d'un coup échoue en local (conflit de bibliothèques natives de
-  Robolectric) : les lancer par groupes, `--tests 'com.example.<Suite>'` répété.
+  **Chaque suite tourne dans sa propre JVM** (`forkEvery = 1`, `app/build.gradle.kts`) :
+  `testDebugUnitTest` les lance toutes d'un coup, en 4 min 30 environ, exactement comme la
+  publication. Avant, les suites partageaient une JVM et se gênaient. En local, conflit de
+  bibliothèques natives (`FileSystemAlreadyExistsException` dans les suites de la base) ;
+  sur le serveur, **la publication de la 2.6.1 a échoué** : `PliageTest` lance la vraie
+  `MainActivity`, hors de l'environnement de test de Compose, et quand une suite d'un autre
+  réglage de Robolectric (`RecordingGuardsTest`, SDK 36) passait entre elle et
+  `ScreensScreenshotTest`, l'écran d'accueil ne devenait plus jamais inactif pour Compose
+  (`AppNotIdleException` à son `setContent`, 60 s par capture). Trouvé en coupant par moitiés
+  les suites qui la précèdent ; reproduit, puis corrigé, en lançant tout d'un coup en local.
   Ce décompte s'était mis à mentir : il annonçait 72 tests pour 11 suites alors que le
   dépôt en portait 80 pour 15, `KmlExportTest` n'y ayant jamais été ajouté. À tenir à
   jour en même temps que les tests eux-mêmes.
@@ -2806,6 +2814,12 @@ qui vide de son sens la possibilité de développer depuis le web.
 Le garde-fou tag ↔ `versionName` n'a rien à vérifier sur cette voie, le tag étant
 déduit de la version. Il est remplacé par un refus de republier une version déjà
 publiée, qui joue le même rôle : forcer l'incrément avant de repartir.
+
+**Si la publication échoue**, elle n'a rien publié et se relance une fois corrigée (le refus
+ne vaut que pour une version déjà publiée). Le journal du travail `compiler`
+(`gh api repos/<dépôt>/actions/jobs/<id>/logs`) nomme les tests tombés ; l'artefact
+`rapports-de-test` donne leur pile. Avant de relancer, reproduire en local avec
+`testDebugUnitTest` lancé d'un coup, comme le serveur, et non suite par suite.
 
 ### Secrets du dépôt à renseigner
 

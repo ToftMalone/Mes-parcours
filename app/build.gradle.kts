@@ -95,7 +95,20 @@ android {
     compose = true
     buildConfig = true
   }
-  testOptions { unitTests { isIncludeAndroidResources = true } }
+  testOptions {
+    unitTests {
+      isIncludeAndroidResources = true
+      // Chaque suite dans sa propre JVM. Lancées toutes ensemble, comme le fait la
+      // publication, les suites se gênaient : PliageTest lance la vraie MainActivity, hors
+      // de l'environnement de test de Compose, puis une suite d'un autre réglage de
+      // Robolectric (RecordingGuardsTest, SDK 36) passait entre elle et les captures ;
+      // l'écran d'accueil de ScreensScreenshotTest ne devenait alors plus jamais inactif
+      // pour Compose (AppNotIdleException), et la publication de la 2.6.1 a échoué. Isolées,
+      // les suites tournent comme en local, une par une. En prime, plus de conflit de
+      // bibliothèques natives quand on les lance toutes d'un coup.
+      all { it.forkEvery = 1 }
+    }
+  }
 }
 
 /**
