@@ -2809,6 +2809,19 @@ que personne ne pourrait installer par-dessus la précédente.
 les notes, une par ligne, **en français**. Le tag est alors déduit du `versionName` et créé par la
 publication elle-même.
 
+**Présentation des notes**, à la demande de l'auteur, sur le modèle des publications
+d'All Radio Tools (après la 2.6.2) : titre « Mes parcours v2.6.2 », sections
+`### ✨ Nouveautés`, `### 🐛 Corrections`, `### 🧰 Autres` (seulement celles qui ont des
+lignes), une puce `*` par ligne commençant par un émoji, sous-puces pour une ligne
+indentée. Dans les notes saisies, une ligne qui ne contient que « Nouveautés »,
+« Corrections » ou « Autres » ouvre la section ; sans aucune, tout va sous
+« Nouveautés ». Les lignes de section ne vont pas dans `update.json`. Exemple :
+
+```
+Autres
+🔋 Consommation de la batterie améliorée
+```
+
 Cette seconde voie n'est pas un confort : **créer un tag exige des droits d'écriture
 sur les références qu'une session Claude Code sur le web n'a pas.** Elle peut pousser
 du code sur une branche, mais `git push origin <tag>` lui revient en HTTP 403. Sans ce

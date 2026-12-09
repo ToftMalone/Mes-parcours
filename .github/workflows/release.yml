@@ -39,7 +39,7 @@ on:
   workflow_dispatch:
     inputs:
       notes:
-        description: "Notes de version, une nouveauté par ligne"
+        description: "Notes de version, une par ligne ; « Nouveautés », « Corrections » ou « Autres » seuls sur une ligne ouvrent une section"
         required: true
         type: string
 
@@ -173,8 +173,31 @@ jobs:
             NOTES="${DISPATCH_NOTES}"
           fi
 
-          printf '%s\n' "${NOTES}" | grep -v '^[[:space:]]*$' | sed 's/^/- /' > notes.md
-          NOTES_JSON=$(printf '%s\n' "${NOTES}" | grep -v '^[[:space:]]*$' | jq -R . | jq -s . || echo '[]')
+          # Notes présentées comme celles d'All Radio Tools, à la demande de l'auteur :
+          # des sections « ### ✨ Nouveautés », « ### 🐛 Corrections », « ### 🧰 Autres »,
+          # puis une puce « * » par ligne (l'émoji de tête s'écrit dans la ligne).
+          # Une ligne qui ne contient que « Nouveautés », « Corrections » ou « Autres »
+          # ouvre la section ; sans aucune, tout va sous « Nouveautés ». Une ligne
+          # indentée devient une sous-puce. Les lignes de section n'entrent pas dans
+          # update.json : l'application affiche chaque note comme une puce.
+          printf '%s\n' "${NOTES}" | awk '
+            function section(t) {
+              if (opened) print ""
+              print t; print ""; opened = 1
+            }
+            /^[[:space:]]*$/ { next }
+            {
+              line = $0; sub(/\r$/, "", line)
+              key = tolower(line); gsub(/^[[:space:]#]+|[[:space:]:]+$/, "", key)
+              if (key == "nouveautés" || key == "nouveautes" || key == "nouveau") { section("### ✨ Nouveautés"); next }
+              if (key == "corrections" || key == "correction") { section("### 🐛 Corrections"); next }
+              if (key == "autres" || key == "autre") { section("### 🧰 Autres"); next }
+              if (!opened) section("### ✨ Nouveautés")
+              sub_item = (line ~ /^[[:space:]]+/)
+              sub(/^[[:space:]]*([-*•][[:space:]]+)?/, "", line)
+              print (sub_item ? "    * " : "* ") line
+            }' > notes.md
+          NOTES_JSON=$(sed -n 's/^[[:space:]]*\* //p' notes.md | jq -R . | jq -s . || echo '[]')
 
           APK_NAME="mes-parcours-${VERSION_NAME}.apk"
           cp app/build/outputs/apk/release/app-release.apk "${APK_NAME}"
@@ -252,5 +275,5 @@ jobs:
             "${APK}" \
             update.json \
             --target "${GITHUB_SHA}" \
-            --title "Mes parcours ${VERSION_NAME}" \
+            --title "Mes parcours v${VERSION_NAME}" \
             --notes-file notes.md
