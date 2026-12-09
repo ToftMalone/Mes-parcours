@@ -177,6 +177,14 @@ interface TrackDao {
     @Query("SELECT * FROM track_points WHERE trackId = :trackId ORDER BY id DESC LIMIT 1")
     suspend fun getLastPoint(trackId: Long): TrackPoint?
 
+    /** Chaque tracé KML d'origine d'un parcours : son premier point et son nombre de points. */
+    @Query("SELECT placemarkId, MIN(id) AS firstId, COUNT(*) AS count FROM track_points WHERE trackId = :trackId GROUP BY placemarkId")
+    suspend fun countPointsByPlacemark(trackId: Long): List<PlacemarkCount>
+
+    /** Le dernier point d'un tracé KML d'origine dans le parcours : la fin de ce tracé. */
+    @Query("SELECT * FROM track_points WHERE trackId = :trackId AND placemarkId = :placemarkId ORDER BY id DESC LIMIT 1")
+    suspend fun getLastPointOfPlacemark(trackId: Long, placemarkId: Long): TrackPoint?
+
     @Query("SELECT MAX(id) FROM track_points")
     suspend fun getMaxPointIdGlobal(): Long?
 
@@ -324,6 +332,10 @@ interface TrackDao {
     @Query("SELECT * FROM placemarks WHERE id IN (SELECT DISTINCT placemarkId FROM track_points WHERE trackId = :trackId AND placemarkId IS NOT NULL)")
     fun getPlacemarksForTrackBlocking(trackId: Long): List<TrackPlacemark>
 
+    /** Des tracés par identifiant (par paquets de 500 au plus : limite de variables de SQLite). */
+    @Query("SELECT * FROM placemarks WHERE id IN (:ids)")
+    suspend fun getPlacemarksByIds(ids: List<Long>): List<TrackPlacemark>
+
     /** Retire les tracés auxquels plus aucun point ne renvoie. */
     @Query("DELETE FROM placemarks WHERE id NOT IN (SELECT DISTINCT placemarkId FROM track_points WHERE placemarkId IS NOT NULL)")
     suspend fun deleteOrphanPlacemarks()
@@ -398,3 +410,6 @@ interface TrackDao {
 
 /** Un parcours de la corbeille et son nombre de points (voir [TrackDao.getTrashedPointCounts]). */
 data class TrashedPointCount(val trackId: Long, val pointCount: Long)
+
+/** Ligne de [TrackDao.countPointsByPlacemark]. */
+data class PlacemarkCount(val placemarkId: Long?, val firstId: Long, val count: Int)

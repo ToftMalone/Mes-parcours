@@ -385,6 +385,31 @@ class ScreensScreenshotTest {
         shoot("outils_attente", false)
     }
 
+    /** Le garde-fou des outils, par-dessus l'attente qu'il interrompt. */
+    @Test fun outils_garde_fou() {
+        compose.setContent {
+            MyApplicationTheme(darkTheme = false) {
+                androidx.compose.foundation.layout.Box(
+                    androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.material3.MaterialTheme.colorScheme.background)
+                ) {
+                    com.example.ui.screen.BusyState(
+                        "Découpage en cours…", "Retrait de la portion choisie", 1f,
+                        androidx.compose.ui.Modifier.fillMaxSize()
+                    )
+                    com.example.ui.screen.StructureWarningDialog(
+                        listOf(
+                            "« Haybes » (France / Ardennes) disparaît",
+                            "« Sedan » (France / Ardennes) perd 128 points",
+                            "« Londres » (Étranger) change de place dans le fichier"
+                        )
+                    ) {}
+                }
+            }
+        }
+        waitForTag("guard_apply")
+        shoot("outils_garde_fou", false)
+    }
+
     @Test fun detail_vide() {
         runBlocking { db.trackDao.insertTrack(Track(name = "Balade des bords de Loire", startTime = 1_789_600_000_000L)) }
         detail(1, false)

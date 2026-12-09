@@ -140,6 +140,34 @@ object Exporter {
         private var surveyKey: Long? = null
         private var placemarkIndex = -1
 
+        /**
+         * Les suites de points d'un même tracé et d'une même couleur, dans l'ordre du
+         * parcours, relevées par [survey] : chacune deviendrait un Placemark si l'on
+         * écrivait dans cet ordre. Voir [plan].
+         */
+        private val runs = ArrayList<Run>()
+        private var idsIncreasing = true
+        private var lastSurveyId = Long.MIN_VALUE
+
+        /** Une suite de points consécutifs d'un même tracé, de [firstId] à [lastId]. */
+        class Run(val key: Long?, val color: Int, val firstId: Long) {
+            var lastId = firstId
+                internal set
+            var lines = 1
+                internal set
+        }
+
+        /** Un Placemark à écrire : un tracé, une couleur, et ses suites de points. */
+        class Item(val key: Long?, val color: Int, val folders: List<String>) {
+            val runs = ArrayList<Run>()
+        }
+
+        /** Un dossier, et ce qu'il contient dans l'ordre où cela est apparu. */
+        private class Node {
+            val children = ArrayList<Any>()
+            val folders = HashMap<String, Node>()
+        }
+
         /** Lit l'apparence du parcours. Appelé par [start] ; à appeler avant [survey]. */
         fun prepare(track: Track) {
             trackName = track.name
@@ -155,14 +183,95 @@ object Exporter {
          */
         fun survey(pt: TrackPoint) {
             val color = forcedColor ?: pt.segmentColor ?: fallbackColor
+            if (pt.id <= lastSurveyId) idsIncreasing = false
+            lastSurveyId = pt.id
             if (lineCounts.isEmpty() || color != surveyColor || pt.placemarkId != surveyKey) {
                 lineCounts += 1
                 surveyColor = color
                 surveyKey = pt.placemarkId
-            } else if (pt.isDiscontinuous) {
-                lineCounts[lineCounts.lastIndex] = lineCounts.last() + 1
+                runs += Run(pt.placemarkId, color, pt.id)
+            } else {
+                if (pt.isDiscontinuous) {
+                    lineCounts[lineCounts.lastIndex] = lineCounts.last() + 1
+                    runs.last().lines++
+                }
+                runs.last().lastId = pt.id
             }
         }
+
+        /**
+         * L'ordre d'écriture, ou null si celui du parcours convient.
+         *
+         * **Un dossier n'est jamais ouvert deux fois.** L'écriture suit l'ordre des points ;
+         * or les outils et la fusion peuvent ajouter, plus loin dans le parcours, des
+         * points d'un tracé rangé plus haut (un tracé fusionné rangé dans « France »,
+         * ajouté après « Étranger »). Écrits dans l'ordre, ils rouvraient un second
+         * dossier « France » à la fin du fichier : rapporté par le père de l'auteur
+         * (après la 2.6.2), « arrêtez de créer un nouveau dossier France ». Ici, chaque
+         * dossier et chaque tracé prend la place de sa première apparition, et ce qui
+         * réapparaît plus loin le rejoint : dans son dossier déjà ouvert, et dans son
+         * Placemark s'il s'agit du même tracé (une ligne de plus). Seules les suites
+         * déplacées changent de place ; un fichier déjà bien rangé ressort à l'identique.
+         *
+         * Il faut pour cela relire les suites dans le nouvel ordre, par plages
+         * d'identifiants : sans identifiants croissants (points construits en mémoire),
+         * l'ordre du parcours est gardé.
+         */
+        fun plan(): List<Item>? {
+            if (runs.size < 2 || !idsIncreasing) return null
+            val root = Node()
+            val items = HashMap<Pair<Long?, Int>, Item>()
+            for (run in runs) {
+                // Des points sans tracé d'origine (un enregistrement) n'ont rien à
+                // rejoindre : chaque changement de couleur reste un Placemark, à sa place.
+                val known = run.key?.let { items[it to run.color] }
+                if (known != null) {
+                    known.runs += run
+                    continue
+                }
+                val folders = run.key?.let { placemarks[it] }?.folders.orEmpty()
+                val item = Item(run.key, run.color, folders).also { it.runs += run }
+                if (run.key != null) items[run.key to run.color] = item
+                var node = root
+                for (name in folders) {
+                    node = node.folders.getOrPut(name) { Node().also { node.children += it } }
+                }
+                node.children += item
+            }
+            val order = ArrayList<Item>()
+            fun walk(node: Node) {
+                for (child in node.children) if (child is Item) order += child else walk(child as Node)
+            }
+            walk(root)
+            val natural = order.flatMap { it.runs }
+            return if (natural.indices.all { natural[it] === runs[it] }) null else order
+        }
+
+        /** Ouvre le Placemark de [item] (écriture réordonnée, voir [plan]). */
+        fun openItem(item: Item) {
+            if (lineOpen) closeLine()
+            if (placemarkOpen) closePlacemark()
+            val placemark = item.key?.let { placemarks[it] }
+            moveToFolders(placemark?.folders.orEmpty())
+            openPlacemark(placemark, item.color, lines = item.runs.sumOf { it.lines })
+            placemarkKey = item.key
+            runStarted = true
+        }
+
+        /** Une suite suivante du même Placemark commence : elle ouvre une ligne neuve. */
+        fun startRun() {
+            runStarted = true
+        }
+
+        /** Un point du Placemark ouvert par [openItem]. */
+        fun addInItem(pt: TrackPoint) {
+            if (lineOpen && (runStarted || pt.isDiscontinuous)) closeLine()
+            runStarted = false
+            if (!lineOpen) openLine()
+            writeCoordinate(pt)
+        }
+
+        private var runStarted = false
 
         fun start(track: Track) {
             prepare(track)
@@ -198,6 +307,10 @@ object Exporter {
             if (!lineOpen) {
                 openLine()
             }
+            writeCoordinate(pt)
+        }
+
+        private fun writeCoordinate(pt: TrackPoint) {
             // Format des coordonnées KML : longitude,latitude,altitude, séparées d'une
             // espace sur une seule ligne, comme les écrit Google Earth. Un point par ligne,
             // indenté, pesait près d'une fois et demie le fichier d'origine : un KML de
@@ -238,7 +351,7 @@ object Exporter {
 
         private fun indent() = "  ".repeat(openFolders.size)
 
-        private fun openPlacemark(placemark: TrackPlacemark?, color: Int) {
+        private fun openPlacemark(placemark: TrackPlacemark?, color: Int, lines: Int? = null) {
             val pad = indent()
             out.append("$pad    <Placemark>\n")
             out.append("$pad      <name>${escapeXml(placemark?.name ?: trackName)}</name>\n")
@@ -251,8 +364,8 @@ object Exporter {
             out.append("$pad        </LineStyle>\n")
             out.append("$pad      </Style>\n")
             placemarkIndex++
-            val lines = lineCounts.getOrNull(placemarkIndex)
-            multiOpen = lines == null || lines > 1 || placemark?.multiGeometry == true
+            val count = lines ?: lineCounts.getOrNull(placemarkIndex)
+            multiOpen = count == null || count > 1 || placemark?.multiGeometry == true
             if (multiOpen) out.append("$pad      <MultiGeometry>\n")
             placemarkOpen = true
             placemarkColor = color
@@ -295,8 +408,10 @@ object Exporter {
 
     /**
      * Écrit le KML complet d'un parcours : une première lecture des points relève le
-     * nombre de lignes de chaque tracé ([KmlWriter.survey]), la seconde écrit.
-     * [forEachPoint] doit donc livrer deux fois les mêmes points, dans le même ordre.
+     * nombre de lignes de chaque tracé et l'ordre des dossiers ([KmlWriter.survey],
+     * [KmlWriter.plan]), la seconde écrit. [forEachPoint] livre tous les points dans
+     * l'ordre (plage nulle), ou ceux dont l'identifiant est dans la plage donnée, dans
+     * l'ordre : c'est ce qui permet de ranger dans son dossier un tracé apparu plus loin.
      * Inline pour que l'appelant puisse y relire la base (fonction suspendue).
      */
     inline fun writeKml(
@@ -304,13 +419,24 @@ object Exporter {
         track: Track,
         placemarks: Map<Long, TrackPlacemark>,
         defaultWidth: Float,
-        forEachPoint: ((TrackPoint) -> Unit) -> Unit
+        forEachPoint: (LongRange?, (TrackPoint) -> Unit) -> Unit
     ) {
         val writer = KmlWriter(out, placemarks, defaultWidth)
         writer.prepare(track)
-        forEachPoint { writer.survey(it) }
+        forEachPoint(null) { writer.survey(it) }
         writer.start(track)
-        forEachPoint { writer.add(it) }
+        val order = writer.plan()
+        if (order == null) {
+            forEachPoint(null) { writer.add(it) }
+        } else {
+            for (item in order) {
+                writer.openItem(item)
+                for ((i, run) in item.runs.withIndex()) {
+                    if (i > 0) writer.startRun()
+                    forEachPoint(run.firstId..run.lastId) { writer.addInItem(it) }
+                }
+            }
+        }
         writer.finish()
     }
 

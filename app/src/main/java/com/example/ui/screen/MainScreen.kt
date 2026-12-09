@@ -69,6 +69,7 @@ import com.example.ui.component.FloatingDock
 import com.example.ui.component.FloatingDockHost
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ShareLocation
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import com.example.ui.component.AppMessageHost
@@ -739,6 +740,13 @@ fun MainScreen(
             )
         }
 
+        // Le garde-fou des outils : ce qu'une modification change en dehors des traces
+        // visées, avant de la garder (voir TrackViewModel.guardToolResult).
+        val structureWarning by viewModel.structureWarning.collectAsState()
+        structureWarning?.let { warning ->
+            StructureWarningDialog(warning.lines, viewModel::answerStructureWarning)
+        }
+
         // Juste au-dessus du dock, ou de ce qui est posé dessus et qu'un message ne doit pas
         // masquer. Les 168 dp de l'historique dataient d'avant le dock : le message
         // recouvrait le bouton d'import, dont seul le bas dépassait ; sur une fiche ou un
@@ -846,6 +854,40 @@ private fun HistoryDetailPane(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * Le garde-fou des outils : la liste de ce que la modification change en dehors des
+ * traces visées, et le choix entre annuler et appliquer quand même. Fermer le dialogue
+ * (retour, voile) annule : rien ne doit changer sans un « oui » franc.
+ */
+@Composable
+internal fun StructureWarningDialog(lines: List<String>, onAnswer: (Boolean) -> Unit) {
+    MpDialog(
+        onDismissRequest = { onAnswer(false) },
+        icon = {
+            ShapeBadge(
+                icon = Icons.Rounded.Warning,
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer
+            )
+        },
+        title = stringResource(R.string.guard_title),
+        body = stringResource(R.string.guard_body),
+        dismissLabel = stringResource(R.string.guard_cancel),
+        confirmLabel = stringResource(R.string.guard_apply),
+        onConfirm = { onAnswer(true) },
+        confirmTestTag = "guard_apply"
+    ) {
+        lines.forEach { line ->
+            Text(
+                "• $line",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp)
+            )
         }
     }
 }

@@ -199,8 +199,8 @@ class ExtendTrackTest {
     private suspend fun exportKml(trackId: Long): String {
         val track = db.trackDao.getTrackById(trackId)!!
         val out = StringBuilder()
-        com.example.util.Exporter.writeKml(out, track, repository.getPlacemarks(trackId), 3f) { action ->
-            runBlocking { repository.forEachPoint(trackId, action = action) }
+        com.example.util.Exporter.writeKml(out, track, repository.getPlacemarks(trackId), 3f) { range, action ->
+            runBlocking { repository.forEachPoint(trackId, range = range, action = action) }
         }
         return out.toString()
     }
@@ -272,5 +272,35 @@ class ExtendTrackTest {
         val middle = points[25]
         val inMiddle = repository.findExtendAnchor(trackId, null, null, middle.latitude, 5.0, 10.0)
         assertTrue("au milieu, le point touché reste", inMiddle!!.point.id != endOfBelgium.id && inMiddle.point.id != points[0].id)
+    }
+
+    /**
+     * Demandé par l'auteur après la 2.6.2 : une branche dessinée depuis le milieu de
+     * « Belgique » partait à la fin du parcours, après « Luxembourg », et rouvrait le
+     * dossier « Étranger » tout en bas du fichier exporté. Elle reste désormais dans
+     * « Belgique », juste après sa fin : une ligne de plus du même tracé.
+     */
+    @Test
+    fun `une branche depuis le milieu d'un trace reste dans ce trace`() = runBlocking {
+        val trackId = createTwoTraces()
+        val points = db.trackDao.getPointsForTrack(trackId)
+        val middle = points[25]
+
+        val newId = repository.extendFromPoint(
+            trackId, com.example.util.PortionBound.at(middle),
+            listOf(middle.latitude to 5.0 + 100 / (metersPerDegLat * 0.64)), "Mes traces", true
+        )
+
+        val result = db.trackDao.getPointsForTrack(newId)
+        val names = db.trackDao.getPlacemarksForTrack(newId).associate { it.id to it.name }
+        val order = result.map { names[it.placemarkId] }
+        val firstLux = order.indexOf("Luxembourg")
+        assertTrue("toute la Belgique, branche comprise, avant le Luxembourg", order.take(firstLux).all { it == "Belgique" })
+        assertTrue("rien de la Belgique après", order.drop(firstLux).all { it == "Luxembourg" })
+        assertTrue("la branche ouvre une ligne", result[50].isDiscontinuous)
+        result.zipWithNext().forEach { (a, b) -> assertTrue("heures croissantes", b.timestamp > a.timestamp) }
+        val kml = exportKml(newId)
+        assertEquals("un seul dossier Étranger", 1, kml.split("<name>Étranger</name>").size - 1)
+        assertEquals(listOf("Belgique", "Luxembourg"), placemarkNames(kml))
     }
 }

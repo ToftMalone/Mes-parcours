@@ -311,6 +311,21 @@ effacement. `TrashTest` reproduit la scène (échoue sur l'ancien code). **Un pa
 abîmé le reste** (les noms et dossiers perdus ne sont plus en base) : réimporter un
 fichier sain.
 
+**Plus jamais deux fois le même dossier à l'export.** L'auteur, ensuite : « il faut
+arrêter de créer un nouveau dossier France à chaque fois ». L'export écrivait les points
+dans l'ordre de la base : un tracé rangé ailleurs (point sans tracé d'origine, branche,
+morceau d'un autre fichier fusionné) refermait les dossiers et les rouvrait après lui.
+`KmlWriter.plan` (seconde moitié de la première passe, `survey`) range désormais l'export
+en arbre : chaque dossier sort **une seule fois**, à la place de son premier tracé, et
+tout ce qui le rejoint plus loin est écrit dedans ; un tracé coupé en plusieurs morceaux
+(plusieurs plages d'identifiants, `Run`) reste un seul Placemark, en multi-géométrie.
+`writeKml` relit alors les points par plages (`forEachPoint(…, range)`) ; un fichier déjà
+rangé ressort dans l'ordre naturel, d'une seule lecture (`plan` renvoie null). Des points
+sans tracé d'origine (un enregistrement) ne sont jamais regroupés : chaque changement de
+couleur y reste une entrée, à sa place. Le fichier
+« Après » du père, qui avait deux « France » et deux « France / Ardennes », ressort avec
+un seul de chaque, sans rien perdre. `KmlExportTest` verrouille.
+
 **Multi-géométrie ou ligne simple, comme à l'origine** (après la 2.3.18). Le père de
 l'auteur, après un découpage réexporté vers son PC : chaque tracé ressortait en
 « multi-géométrie » dans Google Earth, qui ne le laisse plus modifier comme un tracé
@@ -536,6 +551,19 @@ l'original » est coché à l'entrée du mode, et reste là pour le garder) : si
 garde deux parcours là où l'on en voulait un. Refusé s'il reste moins de deux points.
 `CutPortionTest` verrouille.
 
+**Deux appuis sur deux traces différentes** (après la 2.6.2). L'auteur : « les deux
+suppriment ce qu'il y a entre les deux points, mais ça reste deux traces différentes… un
+peu de logique ». Couper « tout ce qui est entre les deux bornes » suivait l'ordre du
+fichier, et emportait au passage toutes les traces rangées entre elles. `TrackRepository.planCut`
+trace désormais la coupe en **morceaux** (`CutPiece` : bornes basse et haute, chacune
+facultative, dans les limites d'une ligne) : même tracé d'origine, un seul morceau comme
+avant ; deux tracés, on cherche la jonction — la paire de bouts (un de chaque ligne
+touchée) la plus proche — et l'on retire de chaque appui jusqu'à ce bout. Les traces
+rangées entre elles ne sont pas touchées, et chaque trace reste à part. `cutPortion`
+(liste de morceaux) écrit tout en une lecture et une transaction ; une borne posée sur le
+premier ou le dernier point d'une ligne ne laisse pas de point seul. La carte de l'outil
+dessine chaque morceau en rouge, `measurePortion` additionne leurs longueurs.
+
 ### Supprimer un morceau d'un appui prolongé sur la carte
 
 Demandé par le père de l'auteur : « une fonction supprimer un morceau de trace
@@ -568,8 +596,13 @@ gardé tant que l'application vit (`TrackViewModel.extendBackgroundIds`).
 Puis chaque appui ajoute un point relié au précédent ; « Annuler
 le point » et « Tout effacer » (qui, sans rien de dessiné, libère le point choisi).
 Depuis un point qui n'est pas un bout, `extendFromPoint` ajoute une **branche** : un
-tronçon neuf en fin de parcours, qui part d'une copie du point choisi (rupture comprise)
-et dont les heures suivent la fin du parcours ; le reste est intact.
+tronçon neuf qui part d'une copie du point choisi (rupture comprise). **Elle reste dans
+sa trace** (après la 2.6.2) : placée juste après le dernier point du même tracé
+d'origine (`getLastPointOfPlacemark`), heures resserrées avant le tracé suivant
+(`fitBetween`) ; sur un parcours enregistré, en fin de parcours comme avant. Elle partait
+au bout du fichier, où l'export la rangeait comme un second tracé du même nom. Un tracé
+qui a une branche ressort en multi-géométrie (deux lignes, un nom) : **accepté par
+l'auteur** (« c'est d'accord pour la multigéométrie »).
 
 **Un bout, c'est le bout d'un tronçon, pas seulement du parcours** (après la 2.5). Le
 père de l'auteur : « l'outil prolonger ne prolonge pas mais crée une nouvelle portion
@@ -600,6 +633,29 @@ copie comme le découpage (statistiques en une lecture, transaction unique,
 premier point perd sa marque de rupture (`clearFirstPointAfterDiscontinuity`), sinon
 le raccord serait coupé. Comme pour le retrait d'une portion, l'original est supprimé
 d'office (case décochable) et le résultat garde son nom. `ExtendTrackTest` verrouille.
+
+### Le garde-fou des outils
+
+Demandé par l'auteur après la 2.6.2 : « que ça touche uniquement à ce qu'on voit sur la
+carte, que ça ne change pas l'arborescence du fichier ou l'ordre » ; puis, plutôt qu'un
+refus : « quand il a fini la modification, un message s'affiche en le prévenant que
+telle et telle chose vont être modifiées, et il a le choix entre annuler ou procéder
+quand même ». Après la coupe sur la carte, le retrait d'un tronçon (appui long), le
+prolongement et le nettoyage, `TrackViewModel.guardToolResult` compare le résultat à
+l'original, tracé d'origine par tracé d'origine (`TrackRepository.traceSummary` : un
+`GROUP BY placemarkId`, `TrackDao.countPointsByPlacemark`). `util/TraceGuard` (pur,
+`TraceGuardTest`) relève ce qui change **hors des tracés visés** : un tracé qui disparaît,
+apparaît, gagne ou perd des points, ou change de place dans le fichier exporté (même
+arbre que `KmlWriter.plan`, plus longue suite commune). Le nettoyage vise tous les
+tracés : seuls leur présence et leur ordre comptent. Rien à signaler : rien ne
+s'affiche. Sinon `StructureWarningDialog` (`MainScreen`, capture `outils_garde_fou`)
+liste les changements (huit au plus, « … et n autres ») ; « Annuler », ou fermer le
+dialogue, remet tout comme avant (`undoToolResult` : original sorti de la corbeille et
+remis sur la carte s'il y était, résultat effacé pour de bon), « Appliquer quand même »
+garde le résultat. Un parcours enregistré (sans tracé d'origine) n'a pas de garde-fou.
+La fusion et le découpage, qui changent la structure par nature, non plus. Avec les
+corrections ci-dessus, aucun outil ne devrait plus le déclencher : il est là pour ce
+qu'on n'a pas prévu. `CutPortionTest` vérifie le signalement et l'annulation.
 
 ### `TrackStatsAccumulator`
 
@@ -1555,12 +1611,12 @@ pixel par image.
 ## État actuel
 
 - `assembleDebug` et `testDebugUnitTest` passent.
-- 324 tests unitaires en 36 suites : `ScreensScreenshotTest` (47, captures seules —
+- 344 tests unitaires en 37 suites : `ScreensScreenshotTest` (48, captures seules —
   voir « Refonte de l'interface »), `InterfaceRegressionTest` (7), `FenetreBasseTest` (11),
   `PliageTest` (4), `TablettesPliantsTest` (9), `SuiviCarteTest` (9), `PositionGlideTest` (8),
   `SplashScreenTest` (2), `Iso8601Test` (16), `UpdateManifestTest` (16),
-  `CleanTrackTest` (15), `SplitTrackTest` (14), `CutPortionTest` (19), `ExtendTrackTest` (8), `TrashTest` (12), `DebugLogTest` (5), `TouchLogTest` (2), `BearingTest` (10),
-  `SolarTimesTest` (9), `KmlColorTest` (8), `AltitudeSmootherTest` (7), `KmlExportTest` (16), `KmlRoundTripTest` (7),
+  `CleanTrackTest` (15), `SplitTrackTest` (14), `CutPortionTest` (26), `ExtendTrackTest` (9), `TraceGuardTest` (8), `TrashTest` (12), `DebugLogTest` (5), `TouchLogTest` (2), `BearingTest` (10),
+  `SolarTimesTest` (9), `KmlColorTest` (8), `AltitudeSmootherTest` (7), `KmlExportTest` (19), `KmlRoundTripTest` (7),
   `RecordingGuardsTest` (7), `KmlStyleTableTest` (8), `TrackSegmentsTest` (7),
   `CoordinateTokenizerTest` (6), `DarkTilesColorFilterTest` (6),
   `DesignSystemScreenshotTest` (6, captures seules), `ElevationAccumulatorTest` (6),

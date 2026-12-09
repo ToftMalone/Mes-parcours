@@ -291,8 +291,8 @@ class TrashTest {
         val names = repository.getPlacemarks(id).values.mapNotNull { it.name }
         assertEquals("chaque point renvoie à son tracé", listOf("Haybes", "Houldizy"), names.sorted())
         val out = StringBuilder()
-        com.example.util.Exporter.writeKml(out, db.trackDao.getTrackById(id)!!, repository.getPlacemarks(id), 2f) { action ->
-            db.trackDao.getPointsForTrack(id).forEach(action)
+        com.example.util.Exporter.writeKml(out, db.trackDao.getTrackById(id)!!, repository.getPlacemarks(id), 2f) { range, action ->
+            db.trackDao.getPointsForTrack(id).filter { range == null || it.id in range }.forEach(action)
         }
         assertEquals("un seul dossier France à l'export", 1, out.split("<name>France</name>").size - 1)
         assertEquals("aucun tracé sous le nom du fichier", 1, out.split("<name>Mes traces</name>").size - 1)

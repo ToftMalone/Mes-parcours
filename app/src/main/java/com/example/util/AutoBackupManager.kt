@@ -65,7 +65,7 @@ object AutoBackupManager {
                     ) { out ->
                         val writer = Exporter.GpxWriter(out)
                         writer.start(track)
-                        forEachPointOf(db, trackId) { writer.add(it) }
+                        forEachPointOf(db, trackId, null) { writer.add(it) }
                         writer.finish()
                     }
                     if (ok) localSuccess = true
@@ -83,7 +83,7 @@ object AutoBackupManager {
                             track,
                             db.trackDao.getPlacemarksForTrackBlocking(trackId).associateBy { it.id },
                             TrackStylePreferences.getThicknessDp(context)
-                        ) { action -> forEachPointOf(db, trackId, action) }
+                        ) { range, action -> forEachPointOf(db, trackId, range, action) }
                     }
                     if (ok) localSuccess = true
                 }
@@ -110,14 +110,20 @@ object AutoBackupManager {
     private suspend fun forEachPointOf(
         db: AppDatabase,
         trackId: Long,
+        /** Seulement les points dont l'identifiant est dans cette plage ; null : tous. */
+        range: LongRange?,
         action: (com.example.data.model.TrackPoint) -> Unit
     ) {
-        com.example.util.DebugLog.d("Sauvegarde", "forEachPointOf(db=$db, trackId=$trackId)")
-        var afterId = 0L
+        if (range == null) com.example.util.DebugLog.d("Sauvegarde", "forEachPointOf(db=$db, trackId=$trackId)")
+        var afterId = range?.let { it.first - 1 } ?: 0L
+        val lastId = range?.last ?: Long.MAX_VALUE
         while (true) {
             val page = db.trackDao.getPointsPage(trackId, afterId, 2_000)
             if (page.isEmpty()) break
-            for (point in page) action(point)
+            for (point in page) {
+                if (point.id > lastId) return
+                action(point)
+            }
             afterId = page.last().id
         }
     }

@@ -72,7 +72,7 @@ fun PortionPickerMap(
     modifier: Modifier = Modifier,
     sketch: List<GeoPoint> = emptyList(),
     onTapGeo: ((GeoPoint) -> Unit)? = null,
-    cut: Pair<PortionBound, PortionBound>? = null,
+    cut: List<com.example.util.CutPiece>? = null,
     initialCamera: MapCamera? = null,
     onCameraChange: ((MapCamera) -> Unit)? = null,
     colorOf: ((TrackPoint) -> Int)? = null,
@@ -204,12 +204,15 @@ fun PortionPickerMap(
                 mapView.overlays.add(line)
             }
         }
-        if (cut != null) {
-            val (low, high) = cut
-            // La portion va d'une borne à l'autre, points affichés compris entre les deux.
-            val inPortion = listOf(low.point.copy(isDiscontinuous = false)) +
-                points.filter { it.id > low.beforeId && it.id < high.afterId } +
-                high.point.copy(isDiscontinuous = false)
+        for (piece in cut.orEmpty()) {
+            // Chaque morceau va d'une borne à l'autre (ou au bout de son tronçon), points
+            // affichés compris entre les deux.
+            val above = piece.low?.beforeId ?: (piece.firstId - 1)
+            val below = piece.high?.afterId ?: (piece.lastId + 1)
+            val inPortion = listOfNotNull(piece.low?.point?.copy(isDiscontinuous = false)) +
+                points.filter { it.id > above && it.id < below } +
+                listOfNotNull(piece.high?.point?.copy(isDiscontinuous = false))
+            if (inPortion.size < 2) continue
             for (range in segmentRanges(inPortion)) {
                 // Un liseré blanc sous le rouge : sur un tracé déjà rouge, la portion
                 // se confondrait sinon avec lui.

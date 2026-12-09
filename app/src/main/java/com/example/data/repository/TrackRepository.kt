@@ -313,13 +313,23 @@ class TrackRepository private constructor(private val database: AppDatabase) {
      * points, indépendamment de ce qui est affiché à l'écran, sans jamais tenir
      * la trace entière en mémoire.
      */
-    suspend fun forEachPoint(trackId: Long, pageSize: Int = 2_000, action: (TrackPoint) -> Unit) {
-        com.example.util.DebugLog.d("Base", "forEachPoint(trackId=$trackId, pageSize=$pageSize)")
-        var afterId = 0L
+    suspend fun forEachPoint(
+        trackId: Long,
+        pageSize: Int = 2_000,
+        /** Seulement les points dont l'identifiant est dans cette plage ; null : tous. */
+        range: LongRange? = null,
+        action: (TrackPoint) -> Unit
+    ) {
+        if (range == null) com.example.util.DebugLog.d("Base", "forEachPoint(trackId=$trackId, pageSize=$pageSize)")
+        var afterId = range?.let { it.first - 1 } ?: 0L
+        val lastId = range?.last ?: Long.MAX_VALUE
         while (true) {
             val page = trackDao.getPointsPage(trackId, afterId, pageSize)
             if (page.isEmpty()) break
-            for (point in page) action(point)
+            for (point in page) {
+                if (point.id > lastId) return
+                action(point)
+            }
             afterId = page.last().id
         }
     }
@@ -1234,32 +1244,80 @@ class TrackRepository private constructor(private val database: AppDatabase) {
         baseName: String,
         deleteSource: Boolean
     ): List<Long> {
-        com.example.util.DebugLog.d("Base", "cutPortion(sourceTrackId=$sourceTrackId, from=$from, to=$to, baseName=$baseName, deleteSource=$deleteSource)")
+        if (from.compareTo(to) == 0) throw UserFacingStateException(R.string.err_cut_everything)
+        val low = if (from < to) from else to
+        val high = if (from < to) to else from
+        return cutPortion(sourceTrackId, listOf(com.example.util.CutPiece(low, high)), baseName, deleteSource)
+    }
+
+    /**
+     * Retire de [sourceTrackId] les morceaux [pieces] (voir [planCut]) et crée un seul
+     * parcours avec tout le reste, dans l'ordre. Chaque morceau est remplacé par ses
+     * bornes : la borne de début termine ce qui précède, celle de fin ouvre un tronçon
+     * neuf (aucun trait ni distance à travers le trou). Une borne posée sur le bout d'un
+     * tronçon ne laisse pas de point seul de ce côté.
+     */
+    suspend fun cutPortion(
+        sourceTrackId: Long,
+        pieces: List<com.example.util.CutPiece>,
+        baseName: String,
+        deleteSource: Boolean
+    ): List<Long> {
+        com.example.util.DebugLog.d("Base", "cutPortion(sourceTrackId=$sourceTrackId, pieces=$pieces, baseName=$baseName, deleteSource=$deleteSource)")
         val source = trackDao.getTrackById(sourceTrackId)
             ?: throw UserFacingArgumentException(R.string.err_track_not_found)
         if (isBeingRecorded(source)) {
             throw UserFacingArgumentException(R.string.err_track_is_recording)
         }
-        if (from.compareTo(to) == 0) throw UserFacingStateException(R.string.err_cut_everything)
+        if (pieces.isEmpty()) throw UserFacingStateException(R.string.err_cut_everything)
+        val sorted = pieces.sortedBy { it.zoneStart }
         val progress = beginOperation(sourceTrackId)
-        val low = if (from < to) from else to
-        val high = if (from < to) to else from
 
-        // Le premier point de la suite ouvre un nouveau tronçon : rien n'est tracé ni
-        // compté à travers le trou, la distance à vol d'oiseau n'a jamais été parcourue.
+        // Ce qu'il faudra écrire, dans l'ordre : des tranches de points gardés, que SQLite
+        // recopiera (invariant 5), et les bornes, insérées entre elles.
+        val steps = ArrayList<Any>()
         val stats = TrackStatsAccumulator()
         var keptCount = 0
         var startTime = 0L
         var endTime = 0L
-        var beforeReal = 0
-        var lowPoint: TrackPoint? = null
-        var highPoint: TrackPoint? = null
         fun keep(point: TrackPoint) {
             if (keptCount == 0) startTime = point.timestamp
             endTime = point.timestamp
             stats.add(point)
             keptCount++
         }
+        var copyFrom: Long? = null
+        var next = 0
+        var open: com.example.util.CutPiece? = null
+
+        fun enter(piece: com.example.util.CutPiece, at: Long) {
+            copyFrom?.let { steps.add(it until at) }
+            copyFrom = null
+            val lowBound = piece.low ?: return
+            // Un point existant qui ouvre un tronçon ne resterait seul de son côté : il
+            // part avec le morceau (le père de l'auteur gardait un point isolé en coupant
+            // depuis le début d'un tracé).
+            val alone = lowBound.isVertex && (keptCount == 0 || lowBound.point.isDiscontinuous)
+            if (!alone) {
+                val point = lowBound.point.copy(isDiscontinuous = lowBound.isVertex && lowBound.point.isDiscontinuous)
+                steps.add(point)
+                keep(point)
+            }
+        }
+        fun leave(piece: com.example.util.CutPiece, after: TrackPoint?) {
+            val highBound = piece.high ?: return
+            // Le dernier point d'un tronçon resterait seul lui aussi : il part.
+            if (highBound.isVertex && (after == null || after.isDiscontinuous)) return
+            val resumed = if (highBound.isVertex || after == null) highBound.point else highBound.point.copy(
+                speed = after.speed,
+                segmentColor = after.segmentColor,
+                placemarkId = after.placemarkId
+            )
+            val point = resumed.copy(isDiscontinuous = keptCount > 0)
+            steps.add(point)
+            keep(point)
+        }
+
         var afterId = 0L
         while (true) {
             val page = trackDao.getPointsPage(sourceTrackId, afterId, splitScanPageSize)
@@ -1267,34 +1325,30 @@ class TrackRepository private constructor(private val database: AppDatabase) {
             afterId = page.last().id
             progress.read(page.size)
             for (point in page) {
-                if (point.id < low.afterId) {
-                    beforeReal++
-                    keep(point)
-                    continue
+                open?.let { piece ->
+                    if (point.id <= piece.zoneEnd) return@let
+                    leave(piece, point)
+                    open = null
+                    next++
                 }
-                if (point.id <= high.beforeId) continue
-                if (highPoint == null) {
-                    // La borne de début n'est gardée qu'avec quelque chose avant elle.
-                    if (lowPoint == null && (beforeReal > 0 || !low.isVertex)) {
-                        lowPoint = low.point
-                        keep(low.point)
+                if (open != null) continue
+                val piece = sorted.getOrNull(next)
+                if (piece != null && point.id >= piece.zoneStart) {
+                    enter(piece, point.id)
+                    if (point.id <= piece.zoneEnd) {
+                        open = piece
+                        continue
                     }
-                    // Un point fabriqué reprend l'apparence du tracé qui repart.
-                    val resumed = if (high.isVertex) high.point else high.point.copy(
-                        speed = point.speed,
-                        segmentColor = point.segmentColor,
-                        placemarkId = point.placemarkId
-                    )
-                    highPoint = resumed.copy(isDiscontinuous = keptCount > 0)
-                    keep(highPoint!!)
+                    // Morceau vide (deux bornes dans un même segment) : on en ressort aussitôt.
+                    leave(piece, point)
+                    next++
                 }
+                if (copyFrom == null) copyFrom = point.id
                 keep(point)
             }
         }
-        if (highPoint == null && lowPoint == null && (beforeReal > 0 || !low.isVertex)) {
-            lowPoint = low.point
-            keep(low.point)
-        }
+        open?.let { leave(it, null) }
+        copyFrom?.let { steps.add(it until Long.MAX_VALUE) }
         if (keptCount < 2) throw UserFacingStateException(R.string.err_cut_everything)
 
         return database.withTransaction {
@@ -1322,25 +1376,18 @@ class TrackRepository private constructor(private val database: AppDatabase) {
                     displayWidthDp = source.displayWidthDp
                 )
             )
-            if (beforeReal > 0) {
-                copyPointRangeChunked(
-                    progress,
-                    destinationId = newTrackId,
-                    sourceId = sourceTrackId,
-                    fromId = 0L,
-                    untilId = low.afterId
-                )
-            }
-            lowPoint?.let { trackDao.insertTrackPoint(it.copy(id = 0, trackId = newTrackId)) }
-            highPoint?.let { trackDao.insertTrackPoint(it.copy(id = 0, trackId = newTrackId)) }
-            if (highPoint != null) {
-                copyPointRangeChunked(
-                    progress,
-                    destinationId = newTrackId,
-                    sourceId = sourceTrackId,
-                    fromId = high.beforeId + 1,
-                    untilId = Long.MAX_VALUE
-                )
+            for (step in steps) {
+                if (step is LongRange) {
+                    copyPointRangeChunked(
+                        progress,
+                        destinationId = newTrackId,
+                        sourceId = sourceTrackId,
+                        fromId = step.first,
+                        untilId = if (step.last == Long.MAX_VALUE - 1) Long.MAX_VALUE else step.last + 1
+                    )
+                } else {
+                    trackDao.insertTrackPoint((step as TrackPoint).copy(id = 0, trackId = newTrackId))
+                }
             }
             // Le tout premier point n'a pas de tronçon à ouvrir (voir le découpage).
             trackDao.clearFirstPointDiscontinuity(newTrackId)
@@ -1351,6 +1398,77 @@ class TrackRepository private constructor(private val database: AppDatabase) {
             invalidatePointCaches(sourceTrackId)
             listOf(newTrackId)
         }
+    }
+
+    /**
+     * Les morceaux à retirer entre deux appuis de « Découper > Sur la carte ».
+     *
+     * Sur un même tracé, c'est tout ce qui est entre les deux, comme toujours. Sur deux
+     * tracés différents, la règle demandée par l'auteur (« ça supprime ce qu'il y a entre
+     * les deux points, mais ça reste deux traces différentes ») : sur chacun, seulement
+     * la partie qui va de l'appui au bout qui rejoint l'autre tracé — les deux bouts les
+     * plus proches l'un de l'autre. Les tracés rangés entre eux dans le fichier restent
+     * intacts : retirer tout ce qui séparait les deux appuis dans l'ordre du fichier
+     * pouvait emporter des dizaines de tracés, sans un mot.
+     */
+    suspend fun planCut(
+        trackId: Long,
+        from: com.example.util.PortionBound,
+        to: com.example.util.PortionBound
+    ): List<com.example.util.CutPiece> {
+        com.example.util.DebugLog.d("Base", "planCut(trackId=$trackId, from=$from, to=$to)")
+        val low = if (from < to) from else to
+        val high = if (from < to) to else from
+        if (low.point.placemarkId == high.point.placemarkId) return listOf(com.example.util.CutPiece(low, high))
+        val lowLine = segmentEnds(trackId, low.beforeId) ?: return listOf(com.example.util.CutPiece(low, high))
+        val highLine = segmentEnds(trackId, high.beforeId) ?: return listOf(com.example.util.CutPiece(low, high))
+        fun meters(a: TrackPoint, b: TrackPoint): Float {
+            val result = FloatArray(1)
+            android.location.Location.distanceBetween(a.latitude, a.longitude, b.latitude, b.longitude, result)
+            return result[0]
+        }
+        // Les deux bouts qui se rejoignent : la paire la plus proche.
+        val joints = listOf(
+            Triple(false, false, meters(lowLine.first, highLine.first)),
+            Triple(false, true, meters(lowLine.first, highLine.second)),
+            Triple(true, false, meters(lowLine.second, highLine.first)),
+            Triple(true, true, meters(lowLine.second, highLine.second))
+        ).minBy { it.third }
+        fun piece(bound: com.example.util.PortionBound, line: Pair<TrackPoint, TrackPoint>, towardEnd: Boolean) =
+            if (towardEnd) com.example.util.CutPiece(bound, null, line.first.id, line.second.id)
+            else com.example.util.CutPiece(null, bound, line.first.id, line.second.id)
+        return listOf(piece(low, lowLine, joints.first), piece(high, highLine, joints.second))
+            .sortedBy { it.zoneStart }
+            .also { com.example.util.DebugLog.d("Base", "planCut : deux tracés, morceaux $it") }
+    }
+
+    /** Longueur des morceaux [pieces], en mètres (voir [planCut]). */
+    suspend fun measurePortion(trackId: Long, pieces: List<com.example.util.CutPiece>): Double {
+        var total = 0.0
+        val result = FloatArray(1)
+        for (piece in pieces) {
+            var previous: TrackPoint? = piece.low?.point
+            fun walk(point: TrackPoint) {
+                val from = previous
+                if (from != null && !point.isDiscontinuous) {
+                    android.location.Location.distanceBetween(from.latitude, from.longitude, point.latitude, point.longitude, result)
+                    total += result[0]
+                }
+                previous = point
+            }
+            var afterId = piece.low?.beforeId ?: (piece.firstId - 1)
+            scan@ while (true) {
+                val page = trackDao.getPointsPage(trackId, afterId, splitScanPageSize)
+                if (page.isEmpty()) break
+                afterId = page.last().id
+                for (point in page) {
+                    if (point.id > piece.zoneEnd || (piece.high != null && point.id >= piece.high.afterId)) break@scan
+                    walk(point)
+                }
+            }
+            piece.high?.let { walk(if (it.isVertex) it.point else it.point.copy(isDiscontinuous = false)) }
+        }
+        return total
     }
 
     // ------------------------------------------------------------------
@@ -1504,10 +1622,14 @@ class TrackRepository private constructor(private val database: AppDatabase) {
      * comptaient jusque-là : prolonger « Belgique » au milieu d'un fichier « Mes traces »
      * faisait une branche, ressortie en second tracé « Belgique » au bout du fichier.
      *
-     * Ailleurs, le tracé dessiné est une **branche** : un tronçon neuf, ajouté à la fin du
-     * parcours, qui part du point choisi (recopié, rupture comprise : aucun trait ne le
-     * relie au dernier point). Le reste du parcours ne bouge pas. Ses heures suivent la
-     * fin du parcours, pour que le temps ne recule jamais d'un point au suivant.
+     * Ailleurs, le tracé dessiné est une **branche** : un tronçon neuf, qui part du point
+     * choisi (recopié, rupture comprise : aucun trait ne le relie au point d'avant). Le
+     * reste du parcours ne bouge pas. Sur un tracé d'un fichier Google Earth, la branche
+     * est rangée **juste après la fin de ce tracé**, dont elle devient une ligne de plus :
+     * ajoutée à la fin du parcours, elle rouvrait le dossier du tracé tout en bas du
+     * fichier exporté (rapporté par le père de l'auteur après la 2.6.2). Ses heures
+     * suivent celles du tracé, resserrées s'il le faut avant le tracé suivant, pour que le
+     * temps ne recule jamais d'un point au suivant.
      */
     suspend fun extendFromPoint(
         sourceTrackId: Long,
@@ -1533,14 +1655,22 @@ class TrackRepository private constructor(private val database: AppDatabase) {
         if (taps.isEmpty()) throw UserFacingArgumentException(R.string.err_extend_empty)
 
         val progress = beginOperation(sourceTrackId)
-        val branchStart = from.point.copy(id = 0, isDiscontinuous = true, timestamp = last.timestamp + 1_000L)
-        val added = TrackExtender.build(
+        // La fin du tracé KML qui porte le point choisi : la branche se range juste après.
+        val traceEnd = from.point.placemarkId
+            ?.let { trackDao.getLastPointOfPlacemark(sourceTrackId, it) }
+            ?.takeIf { it.id != last.id }
+        val after = traceEnd ?: last
+        val branchStart = from.point.copy(id = 0, isDiscontinuous = true, timestamp = after.timestamp + 1_000L)
+        val built = listOf(branchStart) + TrackExtender.build(
             anchor = branchStart,
             taps = taps,
             speedMps = TrackExtender.speedFor(source.avgSpeed),
             forward = true,
             trackId = 0L
         )
+        val branch = traceEnd?.let { end ->
+            fitBetween(built, end, trackDao.getPointsPage(sourceTrackId, end.id, 1).firstOrNull(), forward = true)
+        } ?: built
         val stats = TrackStatsAccumulator()
         var afterId = 0L
         while (true) {
@@ -1548,11 +1678,13 @@ class TrackRepository private constructor(private val database: AppDatabase) {
             if (page.isEmpty()) break
             afterId = page.last().id
             progress.read(page.size)
-            page.forEach(stats::add)
+            for (point in page) {
+                stats.add(point)
+                if (point.id == after.id) branch.forEach(stats::add)
+            }
         }
-        stats.add(branchStart)
-        added.forEach(stats::add)
         val result = stats.result()
+        val added = branch
 
         return database.withTransaction {
             val newTrackId = trackDao.insertTrack(
@@ -1560,7 +1692,7 @@ class TrackRepository private constructor(private val database: AppDatabase) {
                     name = newName,
                     activityType = source.activityType,
                     startTime = source.startTime,
-                    endTime = added.last().timestamp,
+                    endTime = maxOf(last.timestamp, added.last().timestamp),
                     totalDistance = result.distanceMeters,
                     duration = result.durationSec,
                     maxSpeed = result.maxSpeedMps,
@@ -1576,8 +1708,9 @@ class TrackRepository private constructor(private val database: AppDatabase) {
                     displayWidthDp = source.displayWidthDp
                 )
             )
-            copyPointRangeChunked(progress, newTrackId, sourceTrackId, 0L, Long.MAX_VALUE)
-            trackDao.insertTrackPoints((listOf(branchStart) + added).map { it.copy(trackId = newTrackId) })
+            copyPointRangeChunked(progress, newTrackId, sourceTrackId, 0L, after.id + 1)
+            trackDao.insertTrackPoints(branch.map { it.copy(trackId = newTrackId) })
+            if (traceEnd != null) copyPointRangeChunked(progress, newTrackId, sourceTrackId, after.id + 1, Long.MAX_VALUE)
             trackDao.clearFirstPointDiscontinuity(newTrackId)
             if (deleteSource) {
                 trackDao.moveToTrash(sourceTrackId, System.currentTimeMillis())
@@ -1963,6 +2096,49 @@ class TrackRepository private constructor(private val database: AppDatabase) {
         trackDao.moveToTrash(trackId, System.currentTimeMillis())
         invalidatePointCaches(trackId)
         return true
+    }
+
+    /**
+     * Les tracés d'un parcours venu de Google Earth (voir [com.example.util.TraceGuard]),
+     * ou null pour un parcours sans tracé d'origine (un enregistrement) : rien à garder.
+     */
+    suspend fun traceSummary(trackId: Long): List<com.example.util.TraceGuard.TraceInfo>? {
+        val rows = trackDao.countPointsByPlacemark(trackId)
+        if (rows.none { it.placemarkId != null }) return null
+        // Par identifiant, et non par getPlacemarks, qui relirait tous les points du
+        // parcours une fois de plus (2,9 millions sur le fichier du père de l'auteur).
+        val placemarks = rows.mapNotNull { it.placemarkId }.chunked(500)
+            .flatMap { trackDao.getPlacemarksByIds(it) }.associateBy { it.id }
+        return rows.map { row ->
+            val placemark = row.placemarkId?.let { placemarks[it] }
+            com.example.util.TraceGuard.TraceInfo(row.placemarkId, placemark?.name, placemark?.folders.orEmpty(), row.firstId, row.count)
+        }
+    }
+
+    /**
+     * Ce que le parcours [resultId], produit par un outil, change à [sourceId] en dehors
+     * des tracés [touched] que l'outil visait (null : tous). Vide pour un parcours sans
+     * tracé d'origine.
+     */
+    suspend fun checkToolResult(sourceId: Long, resultId: Long, touched: Set<Long?>?): List<com.example.util.TraceGuard.TraceChange> {
+        com.example.util.DebugLog.d("Base", "checkToolResult(sourceId=$sourceId, resultId=$resultId, touched=$touched)")
+        val before = traceSummary(sourceId) ?: return emptyList()
+        val after = traceSummary(resultId).orEmpty()
+        return com.example.util.TraceGuard.compare(before, after, touched)
+    }
+
+    /**
+     * Annule un outil : l'original revient tel qu'il était (sorti de la corbeille, et
+     * remis sur la carte s'il y était), le parcours produit est effacé pour de bon.
+     */
+    suspend fun undoToolResult(sourceId: Long, resultId: Long, sourceWasShown: Boolean) {
+        com.example.util.DebugLog.d("Base", "undoToolResult(sourceId=$sourceId, resultId=$resultId, sourceWasShown=$sourceWasShown)")
+        trackDao.restoreFromTrash(sourceId)
+        if (sourceWasShown) trackDao.setShownOnMap(listOf(sourceId), true)
+        invalidatePointCaches(sourceId)
+        trackDao.moveToTrash(resultId, System.currentTimeMillis())
+        invalidatePointCaches(resultId)
+        eraseForGood(listOf(resultId))
     }
 
     /** Les parcours de la corbeille, du plus récemment supprimé au plus ancien. */

@@ -35,7 +35,7 @@ class KmlExportTest {
 
     private fun export(points: List<TrackPoint>, of: Track = track): String {
         val out = StringBuilder()
-        Exporter.writeKml(out, of, placemarks, 5f) { action -> points.forEach(action) }
+        Exporter.writeKml(out, of, placemarks, 5f) { range, action -> points.filter { range == null || it.id in range }.forEach(action) }
         return out.toString()
     }
 
@@ -193,6 +193,24 @@ class KmlExportTest {
     }
 
     @Test
+    fun `sans trace d'origine, les couleurs restent dans leur ordre`() {
+        // Un enregistrement (ou une fusion de GPX) n'a pas de dossier à ranger : bleu,
+        // rouge, bleu restent trois entrées, dans cet ordre, sans regroupement.
+        val points = listOf(
+            point(1, color = france), point(2, color = france),
+            point(3, discontinuous = true, color = belgique), point(4, color = belgique),
+            point(5, discontinuous = true, color = france), point(6, color = france)
+        )
+
+        val kml = export(points)
+
+        assertEquals(3, kml.countOf("<Placemark>"))
+        val colors = Regex("<color>([0-9a-f]{8})</color>").findAll(kml).map { it.groupValues[1] }.toList()
+        assertEquals(listOf("ffe17d2f", "ff5b50e8", "ffe17d2f"), colors)
+        assertEquals("aucune multi-géométrie", 0, kml.countOf("<MultiGeometry>"))
+    }
+
+    @Test
     fun `la couleur choisie pour le parcours s'impose a tout le trace`() {
         val points = listOf(point(1, color = france), point(2, discontinuous = true, color = belgique))
 
@@ -258,5 +276,68 @@ class KmlExportTest {
         // Le fichier entier doit se relire.
         javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder()
             .parse(org.xml.sax.InputSource(java.io.StringReader(kml)))
+    }
+
+    /**
+     * Rapporté par le père de l'auteur après la 2.6.2 : « arrêtez de créer un nouveau
+     * dossier France ». Des points d'un tracé rangé dans « France » arrivés plus loin dans
+     * le parcours (fusion, prolongement) rouvraient un second dossier « France » à la fin.
+     */
+    @Test
+    fun `un dossier n'est jamais ouvert deux fois`() {
+        val sep = com.example.data.model.TrackPlacemark.FOLDER_SEPARATOR
+        placemarks = mapOf(
+            10L to com.example.data.model.TrackPlacemark(id = 10L, name = "Haybes", folderPath = "France${sep}Ardennes", multiGeometry = false),
+            11L to com.example.data.model.TrackPlacemark(id = 11L, name = "Londres", folderPath = "Etranger", multiGeometry = false),
+            12L to com.example.data.model.TrackPlacemark(id = 12L, name = "Reims", folderPath = "France${sep}Marne", multiGeometry = false),
+            13L to com.example.data.model.TrackPlacemark(id = 13L, name = "Sedan", folderPath = "France${sep}Ardennes", multiGeometry = false)
+        )
+        fun p(i: Int, pm: Long, first: Boolean = false) = point(i, discontinuous = first).copy(placemarkId = pm)
+        val points = listOf(
+            p(1, 10, true), p(2, 10),
+            p(3, 11, true), p(4, 11),
+            // Arrivés plus loin : un tracé des Ardennes, une branche de « Haybes », la Marne.
+            p(5, 13, true), p(6, 13),
+            p(7, 10, true), p(8, 10),
+            p(9, 12, true), p(10, 12)
+        )
+
+        val kml = export(points)
+
+        assertEquals("un seul dossier France", 1, kml.countOf("<name>France</name>"))
+        assertEquals("un seul dossier Ardennes", 1, kml.countOf("<name>Ardennes</name>"))
+        assertEquals("Haybes reste une seule entrée", 1, kml.countOf("<name>Haybes</name>"))
+        val order = Regex("<name>([^<]+)</name>").findAll(kml).map { it.groupValues[1] }.toList()
+        assertEquals(
+            listOf("Voyages", "France", "Ardennes", "Haybes", "Sedan", "Marne", "Reims", "Etranger", "Londres"),
+            order
+        )
+        // La branche de Haybes est une seconde ligne de Haybes, à sa place.
+        val haybes = kml.substringAfter("<name>Haybes</name>").substringBefore("</Placemark>")
+        assertEquals(2, haybes.countOf("<LineString>"))
+        assertTrue(haybes.contains("<MultiGeometry>"))
+        assertEquals("aucun point perdu", points.size, kml.split("<coordinates>").drop(1).sumOf { it.substringBefore("</coordinates>").trim().split(' ').size })
+    }
+
+    @Test
+    fun `un fichier deja range ressort a l'identique`() {
+        val sep = com.example.data.model.TrackPlacemark.FOLDER_SEPARATOR
+        placemarks = mapOf(
+            10L to com.example.data.model.TrackPlacemark(id = 10L, name = "Haybes", folderPath = "France${sep}Ardennes"),
+            11L to com.example.data.model.TrackPlacemark(id = 11L, name = "Londres", folderPath = "Etranger")
+        )
+        val points = listOf(
+            point(1, true).copy(placemarkId = 10L), point(2).copy(placemarkId = 10L),
+            point(3, true).copy(placemarkId = 11L), point(4).copy(placemarkId = 11L)
+        )
+        val streamed = StringBuilder()
+        val writer = Exporter.KmlWriter(streamed, placemarks, 5f)
+        writer.prepare(track)
+        points.forEach(writer::survey)
+        writer.start(track)
+        points.forEach(writer::add)
+        writer.finish()
+
+        assertEquals(streamed.toString(), export(points))
     }
 }

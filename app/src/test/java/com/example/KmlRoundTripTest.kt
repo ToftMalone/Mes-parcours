@@ -126,7 +126,7 @@ class KmlRoundTripTest {
         assertEquals("seule la Belgique était une multi-géométrie", listOf(false, false, true, false), first.placemarks.values.map { it.multiGeometry })
 
         val out = StringBuilder()
-        Exporter.writeKml(out, Track(id = 7L, name = first.name, startTime = 0L, isImported = true), first.placemarks, 5f) { action ->
+        Exporter.writeKml(out, Track(id = 7L, name = first.name, startTime = 0L, isImported = true), first.placemarks, 5f) { _, action ->
             first.points.forEach(action)
         }
         val kml = out.toString()

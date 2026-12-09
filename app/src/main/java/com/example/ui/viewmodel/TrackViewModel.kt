@@ -507,6 +507,60 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
         }
     }
 
+    /** Ce que le garde-fou montre avant de garder le résultat d'un outil, ou null. */
+    data class StructureWarning(val lines: List<String>)
+
+    private val _structureWarning = MutableStateFlow<StructureWarning?>(null)
+    val structureWarning: StateFlow<StructureWarning?> = _structureWarning.asStateFlow()
+    private var structureDecision: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
+
+    /** La réponse au garde-fou : appliquer quand même, ou annuler. */
+    fun answerStructureWarning(apply: Boolean) {
+        DebugLog.i("Action", "Garde-fou : ${if (apply) "appliquer quand même" else "annuler"}")
+        structureDecision?.complete(apply)
+    }
+
+    /**
+     * Le garde-fou des outils (voir [com.example.util.TraceGuard]) : si le parcours
+     * [resultId] change autre chose que les tracés [touched], l'utilisateur voit quoi et
+     * choisit. Vrai : le résultat est gardé. Faux : tout est remis comme avant.
+     */
+    private suspend fun guardToolResult(sourceId: Long, resultId: Long, touched: Set<Long?>?, sourceWasShown: Boolean): Boolean {
+        val changes = runCatching { repository.checkToolResult(sourceId, resultId, touched) }
+            .onFailure { DebugLog.e("Action", "Garde-fou : comparaison impossible", it) }
+            .getOrDefault(emptyList())
+        if (changes.isEmpty()) return true
+        DebugLog.w("Action", "Garde-fou : ${changes.size} changement(s) hors des tracés visés : $changes")
+        val decision = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        structureDecision = decision
+        _structureWarning.value = StructureWarning(describeChanges(changes))
+        val apply = try {
+            decision.await()
+        } finally {
+            _structureWarning.value = null
+            structureDecision = null
+        }
+        if (!apply) repository.undoToolResult(sourceId, resultId, sourceWasShown)
+        return apply
+    }
+
+    private fun describeChanges(changes: List<com.example.util.TraceGuard.TraceChange>): List<String> {
+        val shown = changes.take(MAX_WARNING_LINES).map { change ->
+            val name = change.name ?: appContext.getString(R.string.guard_unnamed)
+            val place = if (change.folders.isEmpty()) appContext.getString(R.string.guard_root) else change.folders.joinToString(" / ")
+            when (change.kind) {
+                com.example.util.TraceGuard.TraceChange.Kind.REMOVED -> appContext.getString(R.string.guard_removed, name, place)
+                com.example.util.TraceGuard.TraceChange.Kind.ADDED -> appContext.getString(R.string.guard_added, name, place)
+                com.example.util.TraceGuard.TraceChange.Kind.MOVED -> appContext.getString(R.string.guard_moved, name, place)
+                com.example.util.TraceGuard.TraceChange.Kind.CHANGED ->
+                    if (change.delta < 0) appContext.getString(R.string.guard_lost, name, place, -change.delta)
+                    else appContext.getString(R.string.guard_gained, name, place, change.delta)
+            }
+        }
+        val more = changes.size - shown.size
+        return if (more > 0) shown + appContext.getString(R.string.guard_more, more) else shown
+    }
+
     /**
      * Borne la corbeille après une mise à la corbeille (voir
      * [TrackRepository.enforceTrashLimit]). En arrière-plan et sans bruit : l'opération
@@ -609,8 +663,13 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
         repository.resetOperationProgress()
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             try {
+                val wasShown = repository.getTrackById(trackId)?.isSelectedForMap == true
                 val id = if (from != null) repository.extendFromPoint(trackId, from, taps, newName, deleteSource)
                 else repository.extendTrack(trackId, taps, atEnd, newName, deleteSource)
+                if (!guardToolResult(trackId, id, from?.let { setOf(it.point.placemarkId) }, wasShown)) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { onError(appContext.getString(R.string.guard_cancelled)) }
+                    return@launch
+                }
                 if (deleteSource) trimTrash()
                 DebugLog.i("Action", "extendTrack : terminé")
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { onSuccess(id) }
@@ -664,6 +723,22 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
     /** Les parcours affichés en fond dans « Prolonger », gardés tant que l'application vit. */
     val extendBackgroundIds = androidx.compose.runtime.mutableStateListOf<Long>()
 
+    /** Les morceaux qu'une coupe entre deux appuis retirerait (voir [TrackRepository.planCut]). */
+    suspend fun planCut(
+        trackId: Long,
+        from: com.example.util.PortionBound,
+        to: com.example.util.PortionBound
+    ): List<com.example.util.CutPiece> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            repository.planCut(trackId, from, to)
+        }
+
+    /** Longueur des morceaux qu'une coupe retirerait. */
+    suspend fun measurePortion(trackId: Long, pieces: List<com.example.util.CutPiece>): Double =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            repository.measurePortion(trackId, pieces)
+        }
+
     /** Distance de la portion comprise entre deux bornes d'un parcours. */
     suspend fun measurePortion(
         trackId: Long,
@@ -715,7 +790,12 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
         DebugLog.i("Action", "Retirer un tronçon : $segment")
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             try {
-                repository.removeSegment(segment)
+                val wasShown = repository.getTrackById(segment.trackId)?.isSelectedForMap == true
+                val resultId = repository.removeSegment(segment)
+                if (!guardToolResult(segment.trackId, resultId, setOf(segment.first.placemarkId), wasShown)) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { onError(appContext.getString(R.string.guard_cancelled)) }
+                    return@launch
+                }
                 trimTrash()
                 DebugLog.i("Action", "removeSegment : terminé")
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { onSuccess() }
@@ -744,7 +824,14 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
         repository.resetOperationProgress()
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             try {
-                val newTrackIds = repository.cutPortion(trackId, from, to, baseName, deleteSource)
+                val pieces = repository.planCut(trackId, from, to)
+                val wasShown = repository.getTrackById(trackId)?.isSelectedForMap == true
+                val newTrackIds = repository.cutPortion(trackId, pieces, baseName, deleteSource)
+                val touched = pieces.flatMap { listOfNotNull(it.low, it.high) }.map { it.point.placemarkId }.toSet()
+                if (!guardToolResult(trackId, newTrackIds.single(), touched, wasShown)) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { onError(appContext.getString(R.string.guard_cancelled)) }
+                    return@launch
+                }
                 if (deleteSource) trimTrash()
                 DebugLog.i("Action", "cutPortion : terminé")
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { onSuccess(newTrackIds) }
@@ -815,12 +902,19 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
         repository.resetOperationProgress()
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             try {
+                val wasShown = repository.getTrackById(trackId)?.isSelectedForMap == true
                 val result = repository.removeStationaryPoints(
                     sourceTrackId = trackId,
                     minStopSeconds = minStopSeconds,
                     newName = newName,
                     deleteSource = deleteSource
                 )
+                // Le nettoyage peut toucher tous les tracés : seuls leur présence et leur
+                // ordre sont surveillés.
+                if (!guardToolResult(trackId, result.newTrackId, null, wasShown)) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { onError(appContext.getString(R.string.guard_cancelled)) }
+                    return@launch
+                }
                 if (deleteSource) trimTrash()
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                     DebugLog.i("Action", "removeStationaryPoints : terminé")
@@ -890,7 +984,7 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
                     track,
                     repository.getPlacemarks(track.id),
                     com.example.util.TrackStylePreferences.getThicknessDp(appContext)
-                ) { action -> repository.forEachPoint(track.id, action = counted(action)) }
+                ) { range, action -> repository.forEachPoint(track.id, range = range, action = counted(action)) }
             }
         }
         DebugLog.i("Action", "Export écrit : $done points lus en $passes lecture(s)")
@@ -1003,3 +1097,6 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
         }
     }
 }
+
+/** Au-delà, le garde-fou résume (« … et n autres ») : la liste doit tenir à l'écran. */
+private const val MAX_WARNING_LINES = 8

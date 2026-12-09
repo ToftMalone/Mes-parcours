@@ -1559,6 +1559,14 @@ private fun CutOnMapSection(
     val camera = remember(trackId) { viewModel.mapCamera }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val none = stringResource(R.string.cut_unset)
+    // Ce que la coupe retirerait, en rouge sur la carte : sur deux tracés différents,
+    // seulement la partie de chacun qui va vers l'autre (voir TrackRepository.planCut).
+    var pieces by remember(trackId) { mutableStateOf<List<com.example.util.CutPiece>?>(null) }
+    LaunchedEffect(trackId, start, end) {
+        pieces = if (start != null && end != null && start.compareTo(end) != 0) {
+            viewModel.planCut(trackId, start, end)
+        } else null
+    }
     Column(modifier = Modifier.padding(top = 12.dp)) {
         Text(
             stringResource(R.string.cut_hint),
@@ -1614,9 +1622,7 @@ private fun CutOnMapSection(
                     initialCamera = camera,
                     onCameraChange = { viewModel.mapCamera = it },
                     colorOf = colorOf,
-                    cut = if (start != null && end != null && start.compareTo(end) != 0) {
-                        if (start < end) start to end else end to start
-                    } else null,
+                    cut = pieces,
                     onTapTrack = { lowId, highId, tap, radius ->
                         // La borne exacte se cherche parmi les vrais points : la carte
                         // n'en montre parfois qu'une partie.
@@ -1641,8 +1647,8 @@ private fun CutOnMapSection(
             val from = if (start < end) start else end
             val to = if (start < end) end else start
             var meters by remember(from, to) { mutableStateOf<Double?>(null) }
-            LaunchedEffect(trackId, from, to) {
-                meters = viewModel.measurePortion(trackId, from, to)
+            LaunchedEffect(trackId, pieces) {
+                meters = pieces?.let { viewModel.measurePortion(trackId, it) }
             }
             Text(
                 stringResource(

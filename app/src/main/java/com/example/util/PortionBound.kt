@@ -106,3 +106,25 @@ data class PortionBound(
         private const val METERS_PER_DEGREE = 111_320.0
     }
 }
+
+/**
+ * Un morceau à retirer d'un parcours : les points d'identifiant [zoneStart] à [zoneEnd],
+ * remplacés par les bornes qui les encadrent.
+ *
+ * [low] null : le morceau part du premier point du tronçon ([firstId]) ; [high] null : il
+ * va jusqu'à son dernier point ([lastId]). C'est ce qui permet, quand les deux appuis
+ * tombent sur deux tracés différents, de ne retirer sur chacun que la partie qui va vers
+ * l'autre (voir `TrackRepository.planCut`).
+ */
+data class CutPiece(
+    val low: PortionBound?,
+    val high: PortionBound?,
+    val firstId: Long = Long.MIN_VALUE,
+    val lastId: Long = Long.MAX_VALUE
+) {
+    /** Le premier point retiré. Une borne fabriquée garde le point d'avant elle. */
+    val zoneStart: Long get() = low?.afterId ?: firstId
+
+    /** Le dernier point retiré. Une borne fabriquée garde le point d'après elle. */
+    val zoneEnd: Long get() = high?.beforeId ?: lastId
+}
