@@ -294,6 +294,23 @@ fichier importé avant la 2.3.2 n'a pas cette structure ; il faut le réimporter
 `KmlRoundTripTest` vérifie l'aller-retour complet (dossiers imbriqués, styles partagés
 et `<StyleMap>`, couleurs, épaisseurs, ruptures, multi-géométries).
 
+**Deux tracés à la racine et un dossier coupé en deux** (après la 2.6.2). Le père de
+l'auteur : un second dossier « France » dans son fichier réexporté, deux traces bleue et
+verte qu'il ne s'expliquait pas, et les traces des Ardennes d'avant la lettre H
+« disparues » (elles étaient dans l'autre dossier « France »). Rien n'était perdu : les
+tracés « Haybes » et « Houldizy » sortaient à la racine sous le nom du fichier, ce qui
+refermait France / Ardennes avant eux et le rouvrait après. La base n'avait plus que 703
+lignes `placemarks` pour 705 tracés importés. Cause, lue dans le journal au millième de
+seconde : il supprime l'ancienne version de « Mes traces » puis importe la nouvelle trois
+secondes plus tard ; l'effacement de l'ancienne (`eraseForGood`, 27 s pour 2,9 millions
+de points) s'est fini **pendant l'import**, et son ménage (`deleteOrphanPlacemarks`) a
+emporté les deux tracés déjà enregistrés par l'import mais dont les points attendaient
+encore dans le lot de mille en cours. Désormais un verrou (`placemarkWrites`) est tenu
+par tout l'import ; le ménage le prend s'il est libre, sinon il est remis au prochain
+effacement. `TrashTest` reproduit la scène (échoue sur l'ancien code). **Un parcours déjà
+abîmé le reste** (les noms et dossiers perdus ne sont plus en base) : réimporter un
+fichier sain.
+
 **Multi-géométrie ou ligne simple, comme à l'origine** (après la 2.3.18). Le père de
 l'auteur, après un découpage réexporté vers son PC : chaque tracé ressortait en
 « multi-géométrie » dans Google Earth, qui ne le laisse plus modifier comme un tracé
@@ -1538,11 +1555,11 @@ pixel par image.
 ## État actuel
 
 - `assembleDebug` et `testDebugUnitTest` passent.
-- 323 tests unitaires en 36 suites : `ScreensScreenshotTest` (47, captures seules —
+- 324 tests unitaires en 36 suites : `ScreensScreenshotTest` (47, captures seules —
   voir « Refonte de l'interface »), `InterfaceRegressionTest` (7), `FenetreBasseTest` (11),
   `PliageTest` (4), `TablettesPliantsTest` (9), `SuiviCarteTest` (9), `PositionGlideTest` (8),
   `SplashScreenTest` (2), `Iso8601Test` (16), `UpdateManifestTest` (16),
-  `CleanTrackTest` (15), `SplitTrackTest` (14), `CutPortionTest` (19), `ExtendTrackTest` (8), `TrashTest` (11), `DebugLogTest` (5), `TouchLogTest` (2), `BearingTest` (10),
+  `CleanTrackTest` (15), `SplitTrackTest` (14), `CutPortionTest` (19), `ExtendTrackTest` (8), `TrashTest` (12), `DebugLogTest` (5), `TouchLogTest` (2), `BearingTest` (10),
   `SolarTimesTest` (9), `KmlColorTest` (8), `AltitudeSmootherTest` (7), `KmlExportTest` (16), `KmlRoundTripTest` (7),
   `RecordingGuardsTest` (7), `KmlStyleTableTest` (8), `TrackSegmentsTest` (7),
   `CoordinateTokenizerTest` (6), `DarkTilesColorFilterTest` (6),

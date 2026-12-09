@@ -257,4 +257,44 @@ class TrashTest {
         assertEquals("reste à effacer", 0L, db.trackDao.getTrackById(trashed)?.deletedAt)
         assertTrue(db.trackDao.getAllTracks().first().none { it.id == trashed })
     }
+
+    /**
+     * Rapporté par le père de l'auteur après la 2.6.2 : un second dossier « France » à
+     * l'export, avec deux tracés des Ardennes rangés à la racine sous le nom du fichier.
+     * Il avait supprimé l'ancienne version de son fichier puis importé la nouvelle : la
+     * fin de l'effacement de l'ancienne (et son ménage des tracés orphelins) est tombée
+     * pendant l'import, entre l'enregistrement d'un tracé et l'écriture de ses points.
+     */
+    @Test
+    fun `le menage des traces orphelins ne touche pas a un import en cours`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val kml = java.io.File(context.cacheDir, "mes-traces.kml")
+        kml.writeText(
+            """<?xml version="1.0" encoding="UTF-8"?>
+            <kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Mes traces</name>
+            <Folder><name>France</name><Folder><name>Ardennes</name>
+            <Placemark><name>Haybes</name><LineString><coordinates>4.70,50.00,0 4.71,50.01,0</coordinates></LineString></Placemark>
+            <Placemark><name>Houldizy</name><LineString><coordinates>4.66,49.80,0 4.67,49.81,0</coordinates></LineString></Placemark>
+            </Folder></Folder></Document></kml>"""
+        )
+        // L'ancienne version, à la corbeille : son effacement tombera pendant l'import.
+        val old = createTrack("Ancienne version")
+        repository.deleteTrack(old)
+        var erased = -1
+        repository.afterImportPlacemark = {
+            if (erased < 0) erased = runBlocking { repository.emptyTrash() }
+        }
+
+        val id = repository.importTrackFromUri(context, android.net.Uri.fromFile(kml))
+
+        assertEquals("l'ancienne version a bien été effacée pendant l'import", 1, erased)
+        val names = repository.getPlacemarks(id).values.mapNotNull { it.name }
+        assertEquals("chaque point renvoie à son tracé", listOf("Haybes", "Houldizy"), names.sorted())
+        val out = StringBuilder()
+        com.example.util.Exporter.writeKml(out, db.trackDao.getTrackById(id)!!, repository.getPlacemarks(id), 2f) { action ->
+            db.trackDao.getPointsForTrack(id).forEach(action)
+        }
+        assertEquals("un seul dossier France à l'export", 1, out.split("<name>France</name>").size - 1)
+        assertEquals("aucun tracé sous le nom du fichier", 1, out.split("<name>Mes traces</name>").size - 1)
+    }
 }

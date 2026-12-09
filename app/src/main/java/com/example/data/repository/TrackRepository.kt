@@ -21,6 +21,7 @@ import com.example.util.TrackStatsAccumulator
 import com.example.util.TrackStylePreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -415,11 +416,31 @@ class TrackRepository private constructor(private val database: AppDatabase) {
         _importProgress.value = ImportProgress(fraction)
     }
 
+    /**
+     * Tenu pendant tout un import, et par le ménage des tracés KML orphelins
+     * ([eraseForGood]) le temps de sa requête.
+     *
+     * L'import enregistre chaque tracé (`placemarks`) dès son ouverture, mais ses points
+     * n'arrivent en base que par lots de mille. Entre les deux, le tracé n'a aucun point :
+     * le ménage le prenait pour un orphelin et l'effaçait, et ses points s'écrivaient
+     * ensuite en renvoyant à un tracé disparu. À l'export, ils ressortaient à la racine
+     * sous le nom du fichier, et le dossier qui les entourait était coupé en deux. Trouvé
+     * dans le journal du père de l'auteur (après la 2.6.2) : il supprimait l'ancienne
+     * version de « Mes traces » puis importait la nouvelle trois secondes plus tard ;
+     * l'effacement de l'ancienne (27 s) s'est fini pendant l'import, et le ménage a
+     * emporté « Haybes » et « Houldizy », les deux tracés encore en attente d'écriture.
+     */
+    private val placemarkWrites = kotlinx.coroutines.sync.Mutex()
+
+    /** Appelé après l'enregistrement de chaque tracé d'un import : pour les tests. */
+    @androidx.annotation.VisibleForTesting
+    internal var afterImportPlacemark: (() -> Unit)? = null
+
     suspend fun importTrackFromUri(context: Context, uri: android.net.Uri): Long =
         withContext(Dispatchers.IO) {
             _importProgress.value = ImportProgress(0f)
             try {
-                importTrackFromUriTracked(context, uri)
+                placemarkWrites.withLock { importTrackFromUriTracked(context, uri) }
             } finally {
                 _importProgress.value = null
             }
@@ -440,7 +461,10 @@ class TrackRepository private constructor(private val database: AppDatabase) {
             try {
                 val summary = Importer.importFromUri(
                     context, uri, trackId,
-                    onPlacemark = { placemarkCount++; trackDao.insertPlacemarkBlocking(it) },
+                    onPlacemark = {
+                        placemarkCount++
+                        trackDao.insertPlacemarkBlocking(it).also { afterImportPlacemark?.invoke() }
+                    },
                     onProgress = { _importProgress.value = ImportProgress(it) }
                 ) { batch ->
                     trackDao.insertTrackPointsBlocking(batch)
@@ -2052,7 +2076,17 @@ class TrackRepository private constructor(private val database: AppDatabase) {
             }
             // Les tracés KML auxquels plus aucun point ne renvoie partent avec eux. Le
             // ménage relit toute la table des points : seulement quand il y a eu effacement.
-            com.example.util.DebugLog.timed("Base", "tracés KML orphelins retirés") { trackDao.deleteOrphanPlacemarks() }
+            // Jamais pendant un import, dont les tracés attendent encore leurs points (voir
+            // placemarkWrites) : remis au prochain effacement.
+            if (placemarkWrites.tryLock()) {
+                try {
+                    com.example.util.DebugLog.timed("Base", "tracés KML orphelins retirés") { trackDao.deleteOrphanPlacemarks() }
+                } finally {
+                    placemarkWrites.unlock()
+                }
+            } else {
+                com.example.util.DebugLog.i("Base", "Tracés KML orphelins : import en cours, ménage remis à plus tard")
+            }
             if (reportProgress) _trashEraseProgress.value = 98
             compactDatabase()
             return erased
