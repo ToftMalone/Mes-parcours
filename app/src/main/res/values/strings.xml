@@ -413,6 +413,10 @@
     <string name="rel_1_0_a">Première version stable</string>
     <string name="rel_2_1_0_a">L\'application suit la langue du téléphone, en 11 langues</string>
     <string name="rel_2_1_0_b">Les notes de version s\'affichent dans votre langue</string>
+    <string name="rel_2_6_3_a">Outils : si une modification change autre chose que ce que vous avez visé, un message liste ce qui change et vous laisse annuler ou appliquer quand même</string>
+    <string name="rel_2_6_3_b">Découper sur la carte : deux points posés sur deux traces différentes ne retirent que ce qui les sépare, chaque trace reste une trace à part</string>
+    <string name="rel_2_6_3_c">Prolonger depuis le milieu d\'une trace : le nouveau bout reste dans sa trace</string>
+    <string name="rel_2_6_3_d">Fichier Google Earth : l\'export ne crée plus de second dossier «\u00A0France\u00A0», et une nouvelle version importée juste après la suppression de l\'ancienne ne perd plus de traces</string>
     <string name="rel_2_6_2_a">Consommation de la batterie améliorée</string>
     <string name="rel_2_6_1_a">Carte : en se déplaçant, le point bleu glisse au lieu de sauter et la carte le suit sans à-coups, rotation comprise en mode «\u00A0Direction\u00A0»</string>
     <string name="rel_2_6_1_b">L\'onglet «\u00A0Enregistrer\u00A0» s\'appelle désormais «\u00A0Carte\u00A0»</string>
