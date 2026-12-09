@@ -2175,6 +2175,10 @@ Relecture ciblée consommation, à la demande de l'auteur. Deux points corrigés
    (voir plus bas). `lastNotificationText` n'est délibérément pas mis à jour dans la
    branche bloquée : la comparaison de texte, bon marché, continue de s'exécuter à
    chaque tick ; seul l'appel à `notify()`, le coûteux, est retenu.
+   **Après la 2.6.1, écran allumé aussi** : à la demande de l'auteur, la notification
+   n'est plus republiée qu'une fois toutes les 15 secondes
+   (`SCREEN_ON_NOTIFY_INTERVAL_MS`) ; la durée qu'elle affiche avance donc par pas de
+   15 s. Une pause ou une reprise passe tout de suite (`force`).
 
 **Écarté, sciemment :** `FLAG_KEEP_SCREEN_ON` posé sans condition dans
 `MainActivity` (relevé par l'audit du 0.11.2). Confirmé par l'auteur : voulu, pas un

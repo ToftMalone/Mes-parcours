@@ -373,7 +373,8 @@ class TrackingService : Service() {
             startTimer()
         }
         persistPauseState()
-        updateStatsNotification()
+        // Pause ou reprise : la notification le dit tout de suite, sans attendre son tour.
+        updateStatsNotification(force = true)
     }
 
     /**
@@ -784,8 +785,8 @@ class TrackingService : Service() {
         }
     }
 
-    private fun updateStatsNotification() {
-        com.example.util.DebugLog.d("Service", "updateStatsNotification()")
+    private fun updateStatsNotification(force: Boolean = false) {
+        com.example.util.DebugLog.d("Service", "updateStatsNotification(force=$force)")
         val stats = repository.liveStats.value
         val km = stats.distanceMeters / 1000.0
         val formattedKm = String.format("%.2f km", km)
@@ -809,20 +810,21 @@ class TrackingService : Service() {
         // d'allers-retours inutiles.
         if (notificationString == lastNotificationText) return
 
-        // Écran éteint : personne ne peut voir cette notification à l'instant où elle
-        // change, la republier à chaque seconde ne fait que consommer pour rien — le
-        // défaut relevé à la demande de l'auteur. Un battement par minute suffit à la
-        // garder à peu près à jour (pour un réveil de l'écran, un aperçu depuis le
-        // volet de notifications), sans reproduire le coût observé en continu.
+        // Republier la notification à chaque seconde ne fait que consommer : chaque
+        // mise à jour traverse le système et fait redessiner la notification par
+        // l'interface d'Android, même quand personne ne la regarde (appli ouverte
+        // devant soi, écran éteint). Elle est donc republiée toutes les 15 secondes
+        // écran allumé, à la demande de l'auteur, et une fois par minute écran éteint
+        // (relevé par l'audit batterie de la 1.2). Une pause ou une reprise passe
+        // tout de suite ([force]).
         //
-        // `lastNotificationText` n'est délibérément pas mis à jour dans cette
-        // branche : le texte continue de différer à chaque appel tant qu'il change
-        // réellement (secondes qui défilent), ce qui refait passer ce test bon marché
-        // à chaque tick — seul l'appel à notify(), le coûteux, reste retenu.
+        // `lastNotificationText` n'est délibérément pas mis à jour quand on attend :
+        // le texte continue de différer à chaque appel tant qu'il change réellement
+        // (secondes qui défilent), ce qui refait passer ce test bon marché à chaque
+        // tick — seul l'appel à notify(), le coûteux, reste retenu.
         val now = android.os.SystemClock.elapsedRealtime()
-        if (!powerManager.isInteractive &&
-            now - lastNotifiedAtElapsedRealtime < SCREEN_OFF_NOTIFY_INTERVAL_MS
-        ) {
+        val interval = if (powerManager.isInteractive) SCREEN_ON_NOTIFY_INTERVAL_MS else SCREEN_OFF_NOTIFY_INTERVAL_MS
+        if (!force && now - lastNotifiedAtElapsedRealtime < interval) {
             return
         }
 
@@ -983,6 +985,9 @@ class TrackingService : Service() {
          * éteint. Voir [updateStatsNotification].
          */
         private const val SCREEN_OFF_NOTIFY_INTERVAL_MS = 60_000L
+
+        /** Cadence de republication écran allumé, demandée par l'auteur. */
+        private const val SCREEN_ON_NOTIFY_INTERVAL_MS = 15_000L
 
         const val ACTION_START = "com.example.service.action.START"
         const val ACTION_STOP = "com.example.service.action.STOP"
