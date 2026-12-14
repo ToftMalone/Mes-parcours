@@ -35,8 +35,3 @@ class UserFacingStateException(
 fun Throwable.userMessage(context: Context, @StringRes fallbackRes: Int): String =
     if (this is UserFacing) context.getString(messageRes, *messageArgs.toTypedArray())
     else localizedMessage ?: context.getString(fallbackRes)
-
-/** Comme [userMessage], mais avec un préfixe quand l'erreur ne vient pas de nous. */
-fun Throwable.userMessageOr(context: Context, wrap: (String?) -> String): String =
-    if (this is UserFacing) context.getString(messageRes, *messageArgs.toTypedArray())
-    else wrap(localizedMessage)

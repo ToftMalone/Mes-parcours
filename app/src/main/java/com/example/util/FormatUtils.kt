@@ -40,24 +40,6 @@ object FormatUtils {
     /** Heure « 09:14 », toujours sur 24 heures. */
     fun formatClock(timestampMs: Long): String = localizedFormat("Hm").format(Date(timestampMs))
 
-    fun formatDistance(meters: Double): String {
-        return if (isMetric) {
-            if (meters < 1000.0) {
-                String.format(LOCALE, "%.0f m", meters)
-            } else {
-                String.format(LOCALE, "%.2f km", meters / 1000.0)
-            }
-        } else {
-            val miles = meters * 0.000621371
-            if (miles < 0.1) {
-                val feet = meters * 3.28084
-                String.format(LOCALE, "%.0f ft", feet)
-            } else {
-                String.format(LOCALE, "%.2f mi", miles)
-            }
-        }
-    }
-
     fun formatSpeed(speedMps: Double): String {
         return if (isMetric) {
             val speedKmh = speedMps * 3.6
@@ -68,26 +50,6 @@ object FormatUtils {
         }
     }
 
-    fun formatDuration(seconds: Long): String {
-        val h = seconds / 3600
-        val m = (seconds % 3600) / 60
-        val s = seconds % 60
-        return if (h > 0) {
-            String.format(LOCALE, "%02d:%02d:%02d", h, m, s)
-        } else {
-            String.format(LOCALE, "%02d:%02d", m, s)
-        }
-    }
-
-    /**
-     * Altitude formatée, ou un tiret quand elle n'est pas connue.
-     *
-     * Un « 0 m » de repli se lirait comme une mesure au niveau de la mer, alors qu'il
-     * signifie seulement que le GPS n'a pas fourni d'altitude exploitable.
-     */
-    fun formatElevationOrUnknown(elevationMeters: Double?): String =
-        if (elevationMeters == null) "—" else formatElevation(elevationMeters)
-
     fun formatElevation(elevationMeters: Double): String {
         return if (isMetric) {
             String.format(LOCALE, "%.0f m", elevationMeters)
@@ -95,13 +57,6 @@ object FormatUtils {
             val elevationFeet = elevationMeters * 3.28084
             String.format(LOCALE, "%.0f ft", elevationFeet)
         }
-    }
-
-    fun formatDate(timestampMs: Long): String {
-        val sdf = SimpleDateFormat(
-            DateFormat.getBestDateTimePattern(LOCALE, "yMdHm"), LOCALE
-        )
-        return sdf.format(Date(timestampMs))
     }
 
     /**

@@ -86,12 +86,6 @@ object TrackStylePreferences {
         return stored.coerceIn(MIN_THICKNESS_DP, MAX_THICKNESS_DP)
     }
 
-    fun setThicknessDp(context: Context, dp: Float) {
-        prefs(context).edit()
-            .putFloat(KEY_THICKNESS_DP, dp.coerceIn(MIN_THICKNESS_DP, MAX_THICKNESS_DP))
-            .apply()
-    }
-
     /** Épaisseur à employer pour un parcours : la sienne s'il en a une, sinon la générale. */
     fun resolveThicknessDp(context: Context, displayWidthDp: Float?): Float =
         displayWidthDp?.coerceIn(MIN_THICKNESS_DP, MAX_THICKNESS_DP) ?: getThicknessDp(context)
