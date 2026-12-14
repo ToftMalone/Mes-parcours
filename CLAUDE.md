@@ -1611,7 +1611,7 @@ pixel par image.
 ## État actuel
 
 - `assembleDebug` et `testDebugUnitTest` passent.
-- 344 tests unitaires en 37 suites : `ScreensScreenshotTest` (48, captures seules —
+- 343 tests unitaires en 36 suites : `ScreensScreenshotTest` (48, captures seules —
   voir « Refonte de l'interface »), `InterfaceRegressionTest` (7), `FenetreBasseTest` (11),
   `PliageTest` (4), `TablettesPliantsTest` (9), `SuiviCarteTest` (9), `PositionGlideTest` (8),
   `SplashScreenTest` (2), `Iso8601Test` (16), `UpdateManifestTest` (16),
@@ -1620,9 +1620,8 @@ pixel par image.
   `RecordingGuardsTest` (7), `KmlStyleTableTest` (8), `TrackSegmentsTest` (7),
   `CoordinateTokenizerTest` (6), `DarkTilesColorFilterTest` (6),
   `DesignSystemScreenshotTest` (6, captures seules), `ElevationAccumulatorTest` (6),
-  `TunnelDetectorTest` (6), `MergeTracksTest` (5), `MigrationChainTest` (3), plus trois
-  tests d'échafaudage hérités (`ExampleUnitTest`, `ExampleRobolectricTest`,
-  `GreetingScreenshotTest` avec Roborazzi).
+  `TunnelDetectorTest` (6), `MergeTracksTest` (5), `MigrationChainTest` (3), plus deux
+  tests d'échafaudage hérités (`ExampleUnitTest`, `ExampleRobolectricTest`).
   **Chaque suite tourne dans sa propre JVM** (`forkEvery = 1`, `app/build.gradle.kts`) :
   `testDebugUnitTest` les lance toutes d'un coup, en 4 min 30 environ, exactement comme la
   publication. Avant, les suites partageaient une JVM et se gênaient. En local, conflit de

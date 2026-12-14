@@ -1618,17 +1618,6 @@ private fun CompactEmptyState(
     }
 }
 
-/**
- * État vide de la catégorie « Importés », avec son bouton d'import. Gardé public pour
- * le test de capture d'écran hérité (`GreetingScreenshotTest`).
- */
-@Composable
-fun EmptyHistoryState(onImportClick: () -> Unit) {
-    Box(modifier = Modifier.background(MaterialTheme.colorScheme.background)) {
-        CategoryEmptyState(HistoryCategory.IMPORTED, onImportClick)
-    }
-}
-
 // ------------------------------------------------------------------ Feuilles
 
 /** Feuille d'actions d'un parcours : carte, couleur, reprise, suppression. */

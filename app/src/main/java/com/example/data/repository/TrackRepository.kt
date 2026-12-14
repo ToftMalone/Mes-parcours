@@ -1879,7 +1879,6 @@ class TrackRepository private constructor(private val database: AppDatabase) {
     data class StationaryCleanup(
         val newTrackId: Long,
         val removedPoints: Int,
-        val keptPoints: Int,
         val stops: Int
     )
 
@@ -2004,7 +2003,7 @@ class TrackRepository private constructor(private val database: AppDatabase) {
             }
             invalidatePointCaches(sourceTrackId)
 
-            return StationaryCleanup(newTrackId, readCount - keptCount, keptCount, collapser.stopCount)
+            return StationaryCleanup(newTrackId, readCount - keptCount, collapser.stopCount)
         } catch (e: Throwable) {
             // Même en cas d'annulation : la ligne réservée ne doit pas rester, cachée.
             withContext(kotlinx.coroutines.NonCancellable) {
