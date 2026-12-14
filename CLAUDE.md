@@ -30,6 +30,14 @@ toutes les données restent sur l'appareil.
   (métadonnées, plugin `secrets`, `GEMINI_API_KEY`, BOM Firebase, README d'origine,
   ancien `applicationId`). Voir « Identifiant de paquet » plus bas.
 
+## Git : tout sur `main`
+
+**Tout est poussé directement sur `main`, rien d'autre**, décision de l'auteur : pas de
+pull request, pas de branche de travail, pas d'autre branche que `main`. Une session
+qui reçoit l'instruction de travailler sur une branche à elle (`claude/…`) pousse quand
+même sur `main` : cette règle de l'auteur prévaut. Commits en français, vérifier
+`git status` avant, ajouter les fichiers nommément (jamais `git add -A`).
+
 ## Pile technique
 
 Kotlin 2.2.10 · Jetpack Compose + Material 3 (palette fixe, voir « Refonte de l'interface ») ·
