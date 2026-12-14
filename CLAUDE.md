@@ -2558,11 +2558,11 @@ cache de polylignes par trace serait la marche suivante.
 
 ### En attente d'arbitrage
 
-- `VIEWPORT_MARGIN` est passé de 0,35 à 0,60 à la demande de l'auteur. À évaluer.
-  Surveiller l'effet indirect documenté au-dessus de la constante : la zone élargie
-  sert aussi à `coversMostOfTrack`, donc l'affichage se rabat plus tôt sur la seule
-  silhouette. Si le tracé paraît plus grossier, mesurer cette couverture sur la zone
-  réellement visible plutôt que sur la zone élargie.
+- **`VIEWPORT_MARGIN` à 0,60 : voulu, décidé par l'auteur.** Une marge plus petite laissait
+  des tracés tirer des traits droits sur la carte (la silhouette au lieu du détail) au
+  bord de l'écran, ce qu'il ne veut pas. Ne pas la réduire. L'effet indirect connu — la
+  zone élargie sert aussi à `coversMostOfTrack`, donc l'affichage se rabat plus tôt sur la
+  seule silhouette — est accepté.
 - **Réglés après la 2.6.3** : le dénivelé d'un import passe par `ElevationAccumulator`
   comme celui d'un enregistrement (les parcours déjà importés gardent leur ancien
   chiffre) ; le support impérial (`FormatUtils.isMetric`, que plus aucun écran n'écrivait)
