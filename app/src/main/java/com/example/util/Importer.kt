@@ -585,10 +585,14 @@ private class PointSink(
         private set
     var totalDistance = 0.0
         private set
-    var elevationGain = 0.0
-        private set
-    var elevationLoss = 0.0
-        private set
+    /**
+     * Même cumul que pour un enregistrement ([ElevationAccumulator]) : sans seuil, le
+     * bruit vertical d'un fichier gonflait le dénivelé d'un import, alors que le même
+     * trajet enregistré en affichait un autre.
+     */
+    private val elevation = ElevationAccumulator()
+    val elevationGain: Double get() = elevation.gainMeters
+    val elevationLoss: Double get() = elevation.lossMeters
     var maxSpeed = 0.0
         private set
 
@@ -600,7 +604,6 @@ private class PointSink(
     private var hasPrevious = false
     private var prevLat = 0.0
     private var prevLon = 0.0
-    private var prevAlt = 0.0
 
     /** Ouvre un nouveau segment, sauf si le segment courant est encore vide. */
     fun startNewSegment() {
@@ -609,6 +612,7 @@ private class PointSink(
             segmentIndex++
             pointsInSegment = 0
             hasPrevious = false
+            elevation.breakSegment()
         }
     }
 
@@ -623,9 +627,8 @@ private class PointSink(
     ) {
         if (hasPrevious) {
             totalDistance += haversineMeters(prevLat, prevLon, latitude, longitude)
-            val eleDiff = altitude - prevAlt
-            if (eleDiff > 0) elevationGain += eleDiff else elevationLoss += -eleDiff
         }
+        elevation.add(altitude)
         if (speed > maxSpeed) maxSpeed = speed.toDouble()
         if (count == 0) startTime = timestamp
         endTime = timestamp
@@ -648,7 +651,6 @@ private class PointSink(
         pointsInSegment++
         prevLat = latitude
         prevLon = longitude
-        prevAlt = altitude
         hasPrevious = true
 
         if (buffer.size >= BATCH_SIZE) flush()

@@ -200,6 +200,11 @@ fun HistoryTab(
     }
     androidx.activity.compose.BackHandler(enabled = selecting) { exitSelection() }
 
+    // Un gros fichier prend plus d'une minute : si l'utilisateur a quitté l'historique entre-temps
+    // (autre onglet, enregistrement en cours), ouvrir la fiche d'un coup le surprendrait.
+    val stillOnHistory = remember { booleanArrayOf(true) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { stillOnHistory[0] = false } }
+
     val filePickerLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.GetContent()
     ) { uri ->
@@ -209,8 +214,10 @@ fun HistoryTab(
                 uri = it,
                 onSuccess = { trackId ->
                     messenger.show(context.getString(R.string.track_imported_toast), Icons.Rounded.TaskAlt)
-                    viewModel.selectTrack(trackId)
-                    onNavigateToDetails(trackId)
+                    if (stillOnHistory[0]) {
+                        viewModel.selectTrack(trackId)
+                        onNavigateToDetails(trackId)
+                    }
                 },
                 onError = { error ->
                     messenger.show(error, Icons.Rounded.Error, isError = true)

@@ -97,9 +97,6 @@ class MainActivity : ComponentActivity() {
         DebugLog.i("Cycle", "MainActivity lancée : action ${intent?.action}, données ${intent?.data}")
         runCatching { watchSlowFrames() }.onFailure { DebugLog.w("Images", "Mesure des images impossible", it) }
 
-        val prefs = PreferenceManager.getDefaultSharedPreferences(applicationContext)
-        FormatUtils.isMetric = prefs.getBoolean("pref_is_metric", true)
-
         // Écran de démarrage animé (Android 12 et plus, voir values-v31/themes.xml) :
         // l'icône finit son animation, puis l'écran s'efface sur l'application.
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {

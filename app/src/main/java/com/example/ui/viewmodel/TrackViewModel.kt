@@ -19,6 +19,10 @@ import com.example.service.TrackingService
 import com.example.util.Exporter
 import android.preference.PreferenceManager
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -59,6 +63,8 @@ import kotlinx.coroutines.Dispatchers
  * carte lancée au doigt, qu'osmdroid anime de la même façon.
  */
 private const val VIEWPORT_SAMPLE_MS = 500L
+/** Cadence de relecture de la fiche du parcours en cours d'enregistrement. */
+private const val LIVE_DETAIL_REFRESH_MS = 5_000L
 
 @OptIn(ExperimentalCoroutinesApi::class, kotlinx.coroutines.FlowPreview::class)
 class TrackViewModel(private val repository: TrackRepository, private val appContext: Context) : ViewModel() {
@@ -338,10 +344,23 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
     //
     // `conflate()` pour la même raison que selectedImportedPoints : une lecture
     // commencée doit pouvoir aller à son terme, même si la zone bouge entre-temps.
+    // La fiche du parcours en cours d'enregistrement : sa carte ne bouge pas, donc aucune
+    // zone n'est republiée et le tracé restait figé sur ce qu'il contenait à l'ouverture.
+    // Tant que ce parcours s'enregistre, un battement relit ses points toutes les 5 s.
+    private val liveDetailTick: Flow<Long> = combine(
+        _selectedTrackId, repository.isTracking, repository.currentTrackId
+    ) { id, tracking, current -> id != null && tracking && id == current }
+        .distinctUntilChanged()
+        .flatMapLatest { live ->
+            if (live) flow { var n = 0L; while (true) { emit(n++); delay(LIVE_DETAIL_REFRESH_MS) } }
+            else flowOf(0L)
+        }
+
     val selectedTrackPoints: StateFlow<List<TrackPoint>> = combine(
         _selectedTrackId,
-        _mapViewport.sample(VIEWPORT_SAMPLE_MS)
-    ) { id, viewport -> id to viewport }
+        _mapViewport.sample(VIEWPORT_SAMPLE_MS),
+        liveDetailTick
+    ) { id, viewport, _ -> id to viewport }
     .conflate()
     .map { (id, viewport) ->
         if (id != null) {

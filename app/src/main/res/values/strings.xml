@@ -413,6 +413,9 @@
     <string name="rel_1_0_a">Première version stable</string>
     <string name="rel_2_1_0_a">L\'application suit la langue du téléphone, en 11 langues</string>
     <string name="rel_2_1_0_b">Les notes de version s\'affichent dans votre langue</string>
+    <string name="rel_2_6_4_a">Fichier importé : le dénivelé est calculé comme pour un enregistrement, sans les à-coups du bruit d\'altitude</string>
+    <string name="rel_2_6_4_b">La fiche d\'un parcours en cours d\'enregistrement se met à jour toute seule, et un import terminé n\'ouvre plus la fiche si vous avez quitté l\'historique</string>
+    <string name="rel_2_6_4_c">Nettoyage interne du code</string>
     <string name="rel_2_6_3_a">Outils : si une modification change autre chose que ce que vous avez visé, un message liste ce qui change et vous laisse annuler ou appliquer quand même</string>
     <string name="rel_2_6_3_b">Découper sur la carte : deux points posés sur deux traces différentes ne retirent que ce qui les sépare, chaque trace reste une trace à part</string>
     <string name="rel_2_6_3_c">Prolonger depuis le milieu d\'une trace : le nouveau bout reste dans sa trace</string>

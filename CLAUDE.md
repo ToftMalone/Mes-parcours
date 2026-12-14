@@ -12,7 +12,7 @@ toutes les données restent sur l'appareil.
   dans `ExampleRobolectricTest`). Anciennement « Sillage ».
 - `applicationId` : `com.toche.mesparcours` — `namespace` Kotlin : `com.example`
 - Licence : GPL-3.0 (`LICENSE`, texte officiel complet de la Free Software Foundation).
-- Version courante : `2.6.3` (`versionCode` 75). Elle n'est écrite qu'une fois,
+- Version courante : `2.6.4` (`versionCode` 76). Elle n'est écrite qu'une fois,
   dans `app/build.gradle.kts` ; l'écran « À propos » la lit via `BuildConfig.VERSION_NAME`.
   Le suffixe `-thierry` a été abandonné à partir de la `0.9.15`.
 - **Journal des nouveautés** : la liste `RELEASES` de `SettingsTab.kt`.
@@ -2202,12 +2202,10 @@ trois qui se testent (ses tests échouent sur l'ancien code).
 
 **Relevés, laissés en l'état** (à trancher par l'auteur) :
 
-- À la fin d'un import, l'application ouvre la fiche du parcours importé même si
-  l'utilisateur a quitté l'historique entre-temps (un gros fichier prend plus d'une
-  minute) : utile pour voir le résultat, surprenant en plein enregistrement.
-- La fiche du parcours en cours d'enregistrement ne se redessine pas au fil des points :
-  ses points ne sont relus qu'au changement de zone de la carte, et cette carte-là ne
-  bouge pas.
+- **Corrigés après la 2.6.3** : la fin d'un import n'ouvre plus la fiche si l'utilisateur
+  a quitté l'historique entre-temps (`stillOnHistory`, `HistoryTab`) ; la fiche du
+  parcours en cours d'enregistrement relit ses points toutes les 5 s
+  (`TrackViewModel.liveDetailTick`, `LIVE_DETAIL_REFRESH_MS`).
 - Le renommage et l'apparence réécrivent toute la ligne du parcours depuis la copie de
   l'écran. **L'œil, lui, est corrigé dans un second temps, à la demande de l'auteur** :
   deux appuis très rapprochés passaient la même copie, pas encore rafraîchie, et
@@ -2572,12 +2570,10 @@ cache de polylignes par trace serait la marche suivante.
   sert aussi à `coversMostOfTrack`, donc l'affichage se rabat plus tôt sur la seule
   silhouette. Si le tracé paraît plus grossier, mesurer cette couverture sur la zone
   réellement visible plutôt que sur la zone élargie.
-- `Importer` cumule le dénivelé **sans seuil**, alors que l'enregistrement et la
-  reprise passent par `ElevationAccumulator`. À harmoniser, mais cela changerait les
-  statistiques des futurs imports.
-- `FormatUtils` sait tout formater en miles et en pieds, `MainActivity` lit
-  `pref_is_metric` au démarrage, mais **aucun écran n'écrit cette préférence** : le
-  support impérial est inatteignable. Soit ajouter un réglage, soit retirer le code.
+- **Réglés après la 2.6.3** : le dénivelé d'un import passe par `ElevationAccumulator`
+  comme celui d'un enregistrement (les parcours déjà importés gardent leur ancien
+  chiffre) ; le support impérial (`FormatUtils.isMetric`, que plus aucun écran n'écrivait)
+  est retiré, tout est en kilomètres et en mètres.
 - Aucune coupure automatique sur saut de distance anormal. Une trace importée dont le
   fichier ne sépare pas ses tronçons apparaît donc d'un seul tenant, sans que
   l'application puisse le deviner.

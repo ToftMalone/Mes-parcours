@@ -10,8 +10,6 @@ import java.util.Locale
 
 object FormatUtils {
 
-    var isMetric: Boolean = true
-
     /**
      * L'application n'existe qu'en français : dates et nombres suivent l'usage
      * français quelle que soit la langue du téléphone, comme le reste de l'interface.
@@ -41,22 +39,11 @@ object FormatUtils {
     fun formatClock(timestampMs: Long): String = localizedFormat("Hm").format(Date(timestampMs))
 
     fun formatSpeed(speedMps: Double): String {
-        return if (isMetric) {
-            val speedKmh = speedMps * 3.6
-            String.format(LOCALE, "%.1f km/h", speedKmh)
-        } else {
-            val speedMph = speedMps * 2.23694
-            String.format(LOCALE, "%.1f mph", speedMph)
-        }
+        return String.format(LOCALE, "%.1f km/h", speedMps * 3.6)
     }
 
     fun formatElevation(elevationMeters: Double): String {
-        return if (isMetric) {
-            String.format(LOCALE, "%.0f m", elevationMeters)
-        } else {
-            val elevationFeet = elevationMeters * 3.28084
-            String.format(LOCALE, "%.0f ft", elevationFeet)
-        }
+        return String.format(LOCALE, "%.0f m", elevationMeters)
     }
 
     /**
@@ -89,16 +76,10 @@ object FormatUtils {
     /** « 850 m », « 6,1 km », « 18,4 km », « 142 km » : une décimale sous 100 km. */
     fun formatDistanceShort(meters: Double): String {
         val locale = LOCALE
-        return if (isMetric) {
-            when {
-                meters < 1000.0 -> String.format(locale, "%.0f m", meters)
-                meters < 100_000.0 -> String.format(locale, "%.1f km", meters / 1000.0)
-                else -> String.format(locale, "%,.0f km", meters / 1000.0)
-            }
-        } else {
-            val miles = meters * 0.000621371
-            if (miles < 100) String.format(locale, "%.1f mi", miles)
-            else String.format(locale, "%,.0f mi", miles)
+        return when {
+            meters < 1000.0 -> String.format(locale, "%.0f m", meters)
+            meters < 100_000.0 -> String.format(locale, "%.1f km", meters / 1000.0)
+            else -> String.format(locale, "%,.0f km", meters / 1000.0)
         }
     }
 
@@ -114,8 +95,7 @@ object FormatUtils {
     /** Dénivelé groupé par milliers : « 386 m », « 1 204 m ». */
     fun formatElevationShort(elevationMeters: Double): String {
         val locale = LOCALE
-        return if (isMetric) String.format(locale, "%,.0f m", elevationMeters)
-        else String.format(locale, "%,.0f ft", elevationMeters * 3.28084)
+        return String.format(locale, "%,.0f m", elevationMeters)
     }
 
     /** « Dim. 27 sept. · 09:14 ». */
