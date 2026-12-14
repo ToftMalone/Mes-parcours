@@ -12,7 +12,7 @@ toutes les données restent sur l'appareil.
   dans `ExampleRobolectricTest`). Anciennement « Sillage ».
 - `applicationId` : `com.toche.mesparcours` — `namespace` Kotlin : `com.example`
 - Licence : GPL-3.0 (`LICENSE`, texte officiel complet de la Free Software Foundation).
-- Version courante : `2.6.4` (`versionCode` 76). Elle n'est écrite qu'une fois,
+- Version courante : `2.6.5` (`versionCode` 77). Elle n'est écrite qu'une fois,
   dans `app/build.gradle.kts` ; l'écran « À propos » la lit via `BuildConfig.VERSION_NAME`.
   Le suffixe `-thierry` a été abandonné à partir de la `0.9.15`.
 - **Journal des nouveautés** : la liste `RELEASES` de `SettingsTab.kt`.
@@ -1325,10 +1325,13 @@ fait pas :
 **Nouveautés de la maquette déjà faites** : profil d'altitude dans la fiche détail,
 accueil en trois pages, dates dans le journal des nouveautés (dates de publication
 GitHub, champ `date` de `Release`), prochaine bascule jour/nuit sous « Lever et
-coucher du soleil ». **Restent à faire** : aperçu des morceaux avant un découpage,
-date d'une mise à jour ignorée, pastille « Nouveau » sur un parcours importé, bouton
-Pause dans la notification, badge « SIMULATION » (la simulation GPS n'est pas exposée
-au ViewModel), cône de cap sous le point de position. L'icône d'application de la
+coucher du soleil ». **Faites dans la 2.6.5** : la pastille « Nouveau » sur un parcours importé pas encore
+ouvert (`TrackViewModel.newTrackIds`, `pref_new_track_ids`, `NewTag` ; elle disparaît à
+l'ouverture de la fiche) et le bouton « Pause » / « Reprendre » de la notification
+d'enregistrement (`TrackingService.buildNotification`, `ACTION_PAUSE` / `ACTION_RESUME`).
+**Les autres idées de la maquette sont abandonnées**, à la demande de l'auteur : aperçu
+des morceaux avant un découpage, date d'une mise à jour ignorée, badge « SIMULATION »,
+cône de cap sous le point de position. Ne pas les reproposer. L'icône d'application de la
 maquette est écartée : l'icône actuelle reste (voir « Écran de démarrage animé »).
 
 **Polices** : Bricolage Grotesque (titres, chiffres) et Figtree (interface), fichiers
@@ -1664,7 +1667,7 @@ pixel par image.
 ### Relecture de la 2.0.3 : enregistrement, pause, import
 
 Relecture « bugs, failles, choses non optimales », à la demande de l'auteur. Huit
-points corrigés ; deux autres relevés et laissés de côté par l'auteur (voir la fin).
+points corrigés.
 Journal des nouveautés volontairement réduit à « Correction de bugs » et
 « Optimisation de l'utilisation de la batterie », à sa demande.
 
@@ -1705,16 +1708,6 @@ Journal des nouveautés volontairement réduit à « Correction de bugs » et
    Track.IMPORT_PLACEHOLDER_START_TIME`, qui la cache de l'historique, un échec la
    supprime, et `cleanupInterruptedImports` (au démarrage) rattrape celle d'un import
    tué avec l'application.
-
-**Relevés, non traités pour l'instant :**
-
-- `insertPoint` suspend : le thread unique de `pointScope` sérialise les morceaux de
-  code entre deux suspensions, pas les coroutines entières. Deux positions livrées
-  ensemble liraient donc la même position précédente, et la distance serait comptée
-  A→B + A→C. À vérifier, puis corriger en avançant `lastLocation` avant l'écriture
-  ou en traitant les positions dans une file unique.
-- Le tracé en direct, recopié et reconstruit à chaque point (voir « Rapidité et
-  batterie de la 1.3 »).
 
 ### Audit du 0.11.2
 

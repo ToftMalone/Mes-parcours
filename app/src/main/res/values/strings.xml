@@ -46,6 +46,8 @@
     <string name="notif_recording_starting">Enregistrement démarré…</string>
     <string name="notif_recording_title">Mes parcours : Enregistrement actif</string>
     <string name="notif_stop_action">Arrêter l\'enregistrement</string>
+    <string name="notif_pause_action">Pause</string>
+    <string name="notif_resume_action">Reprendre</string>
     <string name="notif_channel_name">Mes parcours : Service GPS</string>
     <string name="notif_channel_description">Notification persistante de suivi de trajet GPS</string>
     <string name="interrupted_channel_name">Enregistrement interrompu</string>
@@ -157,6 +159,7 @@
     <string name="track_imported_toast">Parcours importé.</string>
     <string name="history_title">Historique</string>
     <string name="track_deleted_toast">Parcours mis à la corbeille.</string>
+    <string name="tag_new">Nouveau</string>
     <string name="tag_google_earth">Google Earth</string>
     <string name="track_hide_from_map">Masquer de la carte</string>
     <string name="selection_start">Sélectionner</string>
@@ -413,6 +416,8 @@
     <string name="rel_1_0_a">Première version stable</string>
     <string name="rel_2_1_0_a">L\'application suit la langue du téléphone, en 11 langues</string>
     <string name="rel_2_1_0_b">Les notes de version s\'affichent dans votre langue</string>
+    <string name="rel_2_6_5_a">Un parcours importé que vous n\'avez pas encore ouvert porte une pastille «\u00A0Nouveau\u00A0»</string>
+    <string name="rel_2_6_5_b">La notification d\'enregistrement a un bouton Pause / Reprendre</string>
     <string name="rel_2_6_4_a">Fichier importé : le dénivelé est calculé comme pour un enregistrement, sans les à-coups du bruit d\'altitude</string>
     <string name="rel_2_6_4_b">La fiche d\'un parcours en cours d\'enregistrement se met à jour toute seule, et un import terminé n\'ouvre plus la fiche si vous avez quitté l\'historique</string>
     <string name="rel_2_6_4_c">Nettoyage interne du code</string>

@@ -598,6 +598,24 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
     fun selectTrack(trackId: Long?) {
         DebugLog.i("Action", if (trackId != null) "Ouvrir la fiche du parcours #$trackId" else "Fermer la fiche")
         _selectedTrackId.value = trackId
+        if (trackId != null) setNewTrack(trackId, false)
+    }
+
+    // Parcours importés pas encore ouverts : la pastille « Nouveau » de l'historique.
+    // Gardés en préférences (une poignée d'identifiants, bornée) pour survivre à un
+    // redémarrage ; un parcours qui n'existe plus n'y laisse qu'un nombre inoffensif.
+    private val _newTrackIds = MutableStateFlow(
+        prefs.getStringSet("pref_new_track_ids", emptySet())
+            .orEmpty().mapNotNull { it.toLongOrNull() }.toSet()
+    )
+    val newTrackIds: StateFlow<Set<Long>> = _newTrackIds.asStateFlow()
+
+    private fun setNewTrack(trackId: Long, isNew: Boolean) {
+        val current = _newTrackIds.value
+        if ((trackId in current) == isNew) return
+        val updated = (if (isNew) current + trackId else current - trackId).toList().takeLast(200).toSet()
+        _newTrackIds.value = updated
+        prefs.edit().putStringSet("pref_new_track_ids", updated.map { it.toString() }.toSet()).apply()
     }
 
     fun importTrack(context: Context, uri: android.net.Uri, onSuccess: (Long) -> Unit, onError: (String) -> Unit) {
@@ -607,6 +625,7 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
                 val trackId = repository.importTrackFromUri(context, uri)
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                     DebugLog.i("Action", "importTrack : terminé")
+                    setNewTrack(trackId, true)
                     onSuccess(trackId)
                 }
             } catch (e: com.example.util.Importer.ImportException) {

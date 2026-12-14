@@ -911,16 +911,6 @@ class TrackingService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val stopIntent = Intent(this, TrackingService::class.java).apply {
-            action = ACTION_STOP
-        }
-        val stopPendingIntent = PendingIntent.getService(
-            this,
-            1,
-            stopIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
         NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(getString(R.string.notif_recording_title))
             .setSmallIcon(android.R.drawable.ic_menu_compass)
@@ -930,15 +920,37 @@ class TrackingService : Service() {
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-            .addAction(
-                android.R.drawable.ic_menu_close_clear_cancel,
-                getString(R.string.notif_stop_action),
-                stopPendingIntent
-            )
             .setOnlyAlertOnce(true)
     }
 
+    private fun servicePendingIntent(requestCode: Int, action: String): PendingIntent =
+        PendingIntent.getService(
+            this,
+            requestCode,
+            Intent(this, TrackingService::class.java).apply { this.action = action },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+    private val stopPendingIntent: PendingIntent by lazy { servicePendingIntent(1, ACTION_STOP) }
+    private val pausePendingIntent: PendingIntent by lazy { servicePendingIntent(2, ACTION_PAUSE) }
+    private val resumePendingIntent: PendingIntent by lazy { servicePendingIntent(3, ACTION_RESUME) }
+
     private fun buildNotification(contentText: String): Notification {
+        // Les boutons dépendent de l'état : « Pause » en cours d'enregistrement, « Reprendre »
+        // en pause. Les PendingIntent, eux, ne sont fabriqués qu'une fois.
+        notificationBuilder.clearActions()
+        if (isPaused) {
+            notificationBuilder.addAction(
+                android.R.drawable.ic_media_play, getString(R.string.notif_resume_action), resumePendingIntent
+            )
+        } else {
+            notificationBuilder.addAction(
+                android.R.drawable.ic_media_pause, getString(R.string.notif_pause_action), pausePendingIntent
+            )
+        }
+        notificationBuilder.addAction(
+            android.R.drawable.ic_menu_close_clear_cancel, getString(R.string.notif_stop_action), stopPendingIntent
+        )
         val notification = notificationBuilder.setContentText(contentText).build()
         notification.flags = notification.flags or Notification.FLAG_ONGOING_EVENT or Notification.FLAG_NO_CLEAR
         return notification

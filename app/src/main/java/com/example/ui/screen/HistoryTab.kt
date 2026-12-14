@@ -170,6 +170,7 @@ fun HistoryTab(
     onOpenFromCard: (Long) -> Unit = onNavigateToDetails
 ) {
     val tracks by viewModel.allTracks.collectAsState()
+    val newTrackIds by viewModel.newTrackIds.collectAsState()
     val isTracking by viewModel.isTracking.collectAsState()
     val context = LocalContext.current
     val messenger = LocalAppMessenger.current
@@ -522,6 +523,7 @@ fun HistoryTab(
                                     },
                                     selectionMode = selecting,
                                     selected = track.id in selectedIds,
+                                    isNew = track.id in newTrackIds,
                                     isSelectedForMap = track.isSelectedForMap,
                                     onMapSelectionToggle = { viewModel.toggleTrackSelectionForMap(track) },
                                     onColorClick = { colorTrackId = track.id },
@@ -950,7 +952,9 @@ fun TrackHistoryCard(
      * remplace l'œil et le menu, qui n'auraient plus de sens.
      */
     selectionMode: Boolean = false,
-    selected: Boolean = false
+    selected: Boolean = false,
+    /** Parcours importé pas encore ouvert : une pastille « Nouveau » le signale. */
+    isNew: Boolean = false
 ) {
     val colors = MaterialTheme.colorScheme
     val cardBg by animateColorAsState(
@@ -1008,6 +1012,7 @@ fun TrackHistoryCard(
                 if (track.sourceColor != null && track.displayColor == null) {
                     OutlinedTag(stringResource(R.string.tag_google_earth))
                 }
+                if (isNew) NewTag()
             }
             Text(
                 text = trackSubtitle(track),
@@ -1094,6 +1099,27 @@ private fun CardStat(icon: ImageVector, value: String) {
             text = value,
             style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
             color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun NewTag() {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .height(20.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.primary)
+            .padding(horizontal = 7.dp)
+            .testTag("track_new_tag")
+    ) {
+        Text(
+            text = stringResource(R.string.tag_new),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onPrimary,
             maxLines = 1
         )
     }
