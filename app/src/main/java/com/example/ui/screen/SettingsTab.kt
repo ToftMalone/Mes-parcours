@@ -1003,7 +1003,7 @@ private val RELEASES = listOf(
     Release(
         version = "2.6.5",
         date = "2026-12-14",
-        changes = listOf(R.string.rel_2_6_5_a, R.string.rel_2_6_5_b)
+        changes = listOf(R.string.rel_2_6_5_a, R.string.rel_2_6_5_b, R.string.rel_2_6_5_c)
     ),
     Release(
         version = "2.6.4",

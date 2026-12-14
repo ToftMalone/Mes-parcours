@@ -353,6 +353,16 @@ points) les ignorent désormais. Un fichier déjà importé garde ces points : l
 Les images superposées ne ressortent donc pas de l'application ; l'application ne sait
 pas les afficher.
 
+**Un saut de plus de 100 km ouvre un tronçon** (2.6.5, `PointSink.isJump`). Un fichier dont
+le GPS se coupe puis repart à des centaines de kilomètres reliait les deux points d'un
+trait et gonflait la distance. À l'import, deux points voisins à plus de 100 km ne sont
+plus reliés : le second ouvre un tronçon (rupture, sans trait ni distance à travers le
+trou) et garde sa place, rien n'est perdu. Exception pour un fichier à heures fiables
+(GPX) : un écart d'au moins une minute à 300 m/s au plus (un vol échantillonné rarement)
+reste continu. Le KML n'a pas d'heures — l'import en fabrique une par seconde —, donc seule
+la distance compte. Les fichiers déjà importés ne changent pas : il faut les réimporter.
+`KmlRoundTripTest` verrouille.
+
 `TrackRepository` est la **source de vérité** de l'état en direct (`isTracking`,
 `livePoints`, `liveStats`, `gpsStatus`…). Le service écrit, l'interface lit.
 
@@ -1614,12 +1624,12 @@ pixel par image.
 ## État actuel
 
 - `assembleDebug` et `testDebugUnitTest` passent.
-- 343 tests unitaires en 36 suites : `ScreensScreenshotTest` (48, captures seules —
+- 344 tests unitaires en 36 suites : `ScreensScreenshotTest` (48, captures seules —
   voir « Refonte de l'interface »), `InterfaceRegressionTest` (7), `FenetreBasseTest` (11),
   `PliageTest` (4), `TablettesPliantsTest` (9), `SuiviCarteTest` (9), `PositionGlideTest` (8),
   `SplashScreenTest` (2), `Iso8601Test` (16), `UpdateManifestTest` (16),
   `CleanTrackTest` (15), `SplitTrackTest` (14), `CutPortionTest` (26), `ExtendTrackTest` (9), `TraceGuardTest` (8), `TrashTest` (12), `DebugLogTest` (5), `TouchLogTest` (2), `BearingTest` (10),
-  `SolarTimesTest` (9), `KmlColorTest` (8), `AltitudeSmootherTest` (7), `KmlExportTest` (19), `KmlRoundTripTest` (7),
+  `SolarTimesTest` (9), `KmlColorTest` (8), `AltitudeSmootherTest` (7), `KmlExportTest` (19), `KmlRoundTripTest` (8),
   `RecordingGuardsTest` (7), `KmlStyleTableTest` (8), `TrackSegmentsTest` (7),
   `CoordinateTokenizerTest` (6), `DarkTilesColorFilterTest` (6),
   `DesignSystemScreenshotTest` (6, captures seules), `ElevationAccumulatorTest` (6),
@@ -2567,9 +2577,7 @@ cache de polylignes par trace serait la marche suivante.
   comme celui d'un enregistrement (les parcours déjà importés gardent leur ancien
   chiffre) ; le support impérial (`FormatUtils.isMetric`, que plus aucun écran n'écrivait)
   est retiré, tout est en kilomètres et en mètres.
-- Aucune coupure automatique sur saut de distance anormal. Une trace importée dont le
-  fichier ne sépare pas ses tronçons apparaît donc d'un seul tenant, sans que
-  l'application puisse le deviner.
+- **Sauts de distance** : réglés dans la 2.6.5 (voir « Un saut de plus de 100 km ouvre un tronçon »).
 
 ## Poids mort : traité
 

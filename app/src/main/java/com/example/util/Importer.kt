@@ -604,6 +604,21 @@ private class PointSink(
     private var hasPrevious = false
     private var prevLat = 0.0
     private var prevLon = 0.0
+    private var prevTimestamp = 0L
+
+    /**
+     * Un saut est un intervalle qu'aucun trajet continu ne produit : plus de 100 km entre
+     * deux points voisins, sauf si les heures du fichier le rendent plausible (au plus
+     * 300 m/s, avec au moins une minute d'écart : un vol échantillonné rarement). Le KML
+     * n'a pas d'heures — l'import lui en fabrique une par seconde —, donc seule la
+     * distance compte. Le point garde sa place : il ouvre un tronçon, sans trait ni
+     * distance à travers le trou.
+     */
+    private fun isJump(distanceMeters: Double, timestamp: Long): Boolean {
+        if (distanceMeters <= JUMP_DISTANCE_METERS) return false
+        val seconds = (timestamp - prevTimestamp) / 1000.0
+        return !(seconds >= JUMP_MIN_SECONDS && distanceMeters / seconds <= JUMP_MAX_SPEED_MPS)
+    }
 
     /** Ouvre un nouveau segment, sauf si le segment courant est encore vide. */
     fun startNewSegment() {
@@ -626,7 +641,13 @@ private class PointSink(
         placemarkId: Long? = null
     ) {
         if (hasPrevious) {
-            totalDistance += haversineMeters(prevLat, prevLon, latitude, longitude)
+            val gap = haversineMeters(prevLat, prevLon, latitude, longitude)
+            if (isJump(gap, timestamp)) {
+                com.example.util.DebugLog.w("Import", "Saut de ${(gap / 1000).toInt()} km : rupture de tronçon")
+                startNewSegment()
+            } else {
+                totalDistance += gap
+            }
         }
         elevation.add(altitude)
         if (speed > maxSpeed) maxSpeed = speed.toDouble()
@@ -651,6 +672,7 @@ private class PointSink(
         pointsInSegment++
         prevLat = latitude
         prevLon = longitude
+        prevTimestamp = timestamp
         hasPrevious = true
 
         if (buffer.size >= BATCH_SIZE) flush()
@@ -1224,3 +1246,8 @@ private class ProgressInputStream(
         onRead(total)
     }
 }
+
+/** Seuils de [PointSink.isJump] : plus de 100 km, à plus de 300 m/s ou sans heures fiables. */
+private const val JUMP_DISTANCE_METERS = 100_000.0
+private const val JUMP_MIN_SECONDS = 60.0
+private const val JUMP_MAX_SPEED_MPS = 300.0

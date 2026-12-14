@@ -250,4 +250,34 @@ class KmlRoundTripTest {
             "<coordinates>6,45 6.001,45.001</coordinates></LineString></Placemark></Document></kml>"
         assertEquals("Ligne 1 Ligne 2", import(context, kml, "noms.kml").name)
     }
+
+    @Test
+    fun `un saut de plus de 100 km ouvre un troncon et n'est pas compte`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val kml = import(
+            context,
+            "<?xml version=\"1.0\"?><kml><Document><Placemark><name>Saut</name><LineString><coordinates>" +
+                "6.0,45.0,0 6.001,45.0,0 8.0,47.0,0 8.001,47.0,0</coordinates></LineString></Placemark></Document></kml>",
+            "saut.kml"
+        )
+        assertEquals(4, kml.points.size)
+        assertEquals("seul le point après le saut ouvre un tronçon", listOf(2), kml.points.indices.filter { kml.points[it].isDiscontinuous })
+
+        val gpx = File(context.cacheDir, "vol.gpx")
+        gpx.writeText(
+            "<?xml version=\"1.0\"?><gpx><trk><trkseg>" +
+                "<trkpt lat=\"45.0\" lon=\"6.0\"><time>2026-01-01T10:00:00Z</time></trkpt>" +
+                "<trkpt lat=\"47.0\" lon=\"8.0\"><time>2026-01-01T10:30:00Z</time></trkpt>" +
+                "<trkpt lat=\"47.0\" lon=\"8.001\"><time>2026-01-01T10:30:01Z</time></trkpt>" +
+                "<trkpt lat=\"52.0\" lon=\"20.0\"><time>2026-01-01T10:30:02Z</time></trkpt>" +
+                "</trkseg></trk></gpx>"
+        )
+        val read = mutableListOf<TrackPoint>()
+        Importer.importFromUri(context, Uri.fromFile(gpx), 7L) { read += it }
+        assertEquals(4, read.size)
+        assertEquals(
+            "un vol aux heures plausibles reste continu ; un bond en une seconde est coupé",
+            listOf(3), read.indices.filter { read[it].isDiscontinuous }
+        )
+    }
 }
