@@ -236,30 +236,72 @@ fun HistoryTab(
     // Les parcours visés sont figés à l'ouverture de la feuille : la sélection peut
     // changer pendant que le sélecteur de fichiers d'Android est ouvert.
     var exportTargets by remember { mutableStateOf<List<Track>?>(null) }
-    var exportAsZip by remember { mutableStateOf(true) }
-    val pendingExport = remember { arrayOfNulls<Pair<List<Track>, TrackViewModel.ExportFormat>>(1) }
+    var exportAsZip by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
+    // L'export en attente du sélecteur de fichiers, par identifiants : il survit ainsi à
+    // une recréation de l'activité, voire à la mort du processus pendant que le
+    // sélecteur est ouvert. Les parcours sont relus à l'arrivée du résultat.
+    var pendingExportIds by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(longArrayOf()) }
+    var pendingExportFormat by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf(TrackViewModel.ExportFormat.GPX.name)
+    }
+    val pendingExport: () -> Pair<List<Track>, TrackViewModel.ExportFormat>? = pending@{
+        val ids = pendingExportIds
+        if (ids.isEmpty()) return@pending null
+        val byId = viewModel.allTracks.value.associateBy { it.id }
+        val targets = ids.toList().mapNotNull { byId[it] }
+        if (targets.size != ids.size) return@pending null
+        targets to TrackViewModel.ExportFormat.valueOf(pendingExportFormat)
+    }
+    // Le résultat d'un sélecteur dont on ne retrouve plus les parcours (supprimés
+    // entre-temps, ou liste pas encore relue après la mort du processus) : le fichier
+    // vide qu'il vient de créer est effacé, plutôt que laissé sous un nom d'export.
+    val exportLost: (android.net.Uri?, Boolean) -> Unit = { uri, created ->
+        com.example.util.DebugLog.w("Action", "Export de la sélection : parcours introuvables au retour du sélecteur")
+        if (uri != null) {
+            if (created) {
+                runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri) }
+            }
+            messenger.show(context.getString(R.string.selection_export_lost), Icons.Rounded.Error, isError = true)
+        }
+    }
+    // Un message « Réessayer » peut survivre à l'onglet : ses lanceurs seraient alors
+    // désinscrits, et les relancer ferait planter l'application.
+    val exportAlive = remember { booleanArrayOf(true) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { exportAlive[0] = false } }
+    // Export d'un parcours seul lancé d'ici : seul celui-là s'affiche dans la barre,
+    // pas un export lancé depuis une fiche.
+    var singleExportId by remember { mutableStateOf<Long?>(null) }
     val selectionExport by viewModel.selectionExport.collectAsState()
     val exportingTrackId by viewModel.exportingTrackId.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(exportingTrackId) {
+        if (exportingTrackId == null) singleExportId = null
+    }
     val operationProgress by viewModel.operationProgress.collectAsState()
     lateinit var relaunchExport: (Boolean) -> Unit
     val exportFailed: (String) -> Unit = { err ->
         val zip = exportAsZip
-        messenger.show(
-            context.getString(R.string.export_failed, err),
-            Icons.Rounded.Error,
-            isError = true,
-            actionLabel = context.getString(R.string.common_retry),
-            onAction = { relaunchExport(zip) }
-        )
+        if (exportAlive[0]) {
+            messenger.show(
+                context.getString(R.string.export_failed, err),
+                Icons.Rounded.Error,
+                isError = true,
+                actionLabel = context.getString(R.string.common_retry),
+                onAction = { if (exportAlive[0]) relaunchExport(zip) }
+            )
+        } else {
+            messenger.show(context.getString(R.string.export_failed, err), Icons.Rounded.Error, isError = true)
+        }
     }
     // Un parcours seul : même chemin que la fiche (saveGPXToUri / saveKMLToUri).
     val singleExportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.CreateDocument("*/*")
     ) { uri ->
-        val (targets, format) = pendingExport[0] ?: return@rememberLauncherForActivityResult
-        val track = targets.singleOrNull()
-        if (uri == null || track == null) return@rememberLauncherForActivityResult
+        if (uri == null) return@rememberLauncherForActivityResult
+        val (targets, format) = pendingExport()
+            ?: return@rememberLauncherForActivityResult exportLost(uri, true)
+        val track = targets.singleOrNull() ?: return@rememberLauncherForActivityResult exportLost(uri, true)
         val name = exportFileNames(listOf(track.name), format.extension).single()
+        singleExportId = track.id
         val ok = { messenger.show(context.getString(R.string.export_done, name), Icons.Rounded.DownloadDone) }
         if (format == TrackViewModel.ExportFormat.GPX) {
             viewModel.saveGPXToUri(context, uri, track, onSuccess = ok, onError = exportFailed)
@@ -270,8 +312,9 @@ fun HistoryTab(
     val zipExportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
-        val (targets, format) = pendingExport[0] ?: return@rememberLauncherForActivityResult
         if (uri == null) return@rememberLauncherForActivityResult
+        val (targets, format) = pendingExport()
+            ?: return@rememberLauncherForActivityResult exportLost(uri, true)
         viewModel.exportTracks(
             context, uri, targets, format, asZip = true,
             onSuccess = { n -> messenger.show(context.getString(R.string.selection_export_done_zip, n), Icons.Rounded.DownloadDone) },
@@ -281,8 +324,9 @@ fun HistoryTab(
     val folderExportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
-        val (targets, format) = pendingExport[0] ?: return@rememberLauncherForActivityResult
         if (uri == null) return@rememberLauncherForActivityResult
+        val (targets, format) = pendingExport()
+            ?: return@rememberLauncherForActivityResult exportLost(uri, false)
         viewModel.exportTracks(
             context, uri, targets, format, asZip = false,
             onSuccess = { n -> messenger.show(context.getString(R.string.selection_export_done_files, n), Icons.Rounded.DownloadDone) },
@@ -290,8 +334,9 @@ fun HistoryTab(
         )
     }
     relaunchExport = { zip ->
-        val (targets, format) = pendingExport[0] ?: Pair(emptyList(), TrackViewModel.ExportFormat.GPX)
-        when {
+        val (targets, format) = pendingExport() ?: Pair(emptyList(), TrackViewModel.ExportFormat.GPX)
+        // Un lanceur désinscrit lève une exception : rattrapée, jamais un plantage.
+        val launched = runCatching { when {
             targets.isEmpty() -> Unit
             viewModel.selectionExport.value != null || viewModel.exportingTrackId.value != null ->
                 messenger.show(context.getString(R.string.selection_export_busy), Icons.Rounded.Download)
@@ -302,7 +347,8 @@ fun HistoryTab(
                 zipExportLauncher.launch(context.getString(R.string.selection_export_zip_name, day))
             }
             else -> folderExportLauncher.launch(null)
-        }
+        } }
+        launched.onFailure { com.example.util.DebugLog.e("Action", "Export de la sélection : sélecteur non lancé", it) }
     }
     val startExport: (List<Track>, TrackViewModel.ExportFormat) -> Unit = { targets, format ->
         com.example.util.DebugLog.i(
@@ -310,7 +356,8 @@ fun HistoryTab(
             "Exporter la sélection : ${targets.size} parcours en $format" +
                 if (targets.size > 1) (if (exportAsZip) ", archive ZIP" else ", fichiers séparés") else ""
         )
-        pendingExport[0] = targets to format
+        pendingExportIds = targets.map { it.id }.toLongArray()
+        pendingExportFormat = format.name
         relaunchExport(exportAsZip)
     }
 
@@ -650,9 +697,13 @@ fun HistoryTab(
                 onDelete = { confirmBulkDelete = true },
                 exportProgress = when {
                     selectionExport != null -> selectionExport?.let { e ->
-                        SelectionExportShown(e.done, e.total, (e.done + (operationProgress ?: 0f)) / e.total)
+                        SelectionExportShown(
+                            e.done, e.total,
+                            ((e.done + (operationProgress ?: 0f)) / e.total).coerceIn(0f, 1f)
+                        )
                     }
-                    exportingTrackId != null -> SelectionExportShown(0, 1, operationProgress ?: 0f)
+                    exportingTrackId != null && exportingTrackId == singleExportId ->
+                        SelectionExportShown(0, 1, (operationProgress ?: 0f).coerceIn(0f, 1f))
                     else -> null
                 },
                 modifier = Modifier.onSizeChanged { selectionBarHeight = with(density) { it.height.toDp() } }
@@ -1438,7 +1489,10 @@ private fun SelectionAction(
             .testTag(testTag)
     ) {
         Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
-        Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = color, maxLines = 1, softWrap = false)
+        Text(
+            label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = color,
+            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

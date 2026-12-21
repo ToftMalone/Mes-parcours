@@ -1041,6 +1041,13 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
         onError: (String) -> Unit
     ) {
         DebugLog.i("Action", "Exporter « ${track.name} » (#${track.id}) en $format vers $uri")
+        // Un export à la fois : deux exports se disputeraient l'avancement
+        // (operationProgress) et le parcours marqué « en cours d'export ».
+        if (_selectionExport.value != null || _exportingTrackId.value != null) {
+            DebugLog.w("Action", "exportToUri : refusé, un export est déjà en cours")
+            onError(context.getString(R.string.selection_export_busy))
+            return
+        }
         // Barre à zéro avant même le lancement : l'écran d'attente ne doit pas
         // montrer, un instant, l'avancement de l'opération précédente.
         repository.resetOperationProgress()
@@ -1065,7 +1072,7 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
                     onError(e.userMessage(context, R.string.err_export_failed))
                 }
             } finally {
-                _exportingTrackId.value = null
+                _exportingTrackId.compareAndSet(track.id, null)
             }
         }
     }
@@ -1146,7 +1153,12 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
             "Exporter ${tracks.size} parcours en $format (${if (asZip) "ZIP" else "fichiers séparés"}) vers $uri : " +
                 tracks.joinToString { "#${it.id}" }
         )
-        if (tracks.isEmpty() || _selectionExport.value != null) return
+        if (tracks.isEmpty()) return
+        if (_selectionExport.value != null || _exportingTrackId.value != null) {
+            DebugLog.w("Action", "exportTracks : refusé, un export est déjà en cours")
+            onError(context.getString(R.string.selection_export_busy))
+            return
+        }
         repository.resetOperationProgress()
         _selectionExport.value = SelectionExport(0, tracks.size)
         viewModelScope.launch(Dispatchers.IO) {
@@ -1154,9 +1166,12 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
             var written = 0
             try {
                 if (asZip) {
+                    // Le fichier à effacer en cas d'échec : celui qui porte l'extension
+                    // corrigée, si ensureUriExtension l'a renommé.
+                    var target = uri
                     try {
-                        val finalUri = ensureUriExtension(context, uri, ".zip")
-                        val stream = openTruncating(context, finalUri)
+                        target = ensureUriExtension(context, uri, ".zip")
+                        val stream = openTruncating(context, target)
                             ?: throw java.io.IOException(context.getString(R.string.err_export_open))
                         java.util.zip.ZipOutputStream(stream.buffered()).use { zip ->
                             // Le rédacteur n'est jamais fermé avant la fin : le fermer
@@ -1169,12 +1184,13 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
                                 writer.flush()
                                 zip.closeEntry()
                                 written++
+                                repository.resetOperationProgress()
                                 _selectionExport.value = SelectionExport(written, tracks.size)
                             }
                             writer.flush()
                         }
                     } catch (e: Exception) {
-                        runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                        runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, target) }
                             .onFailure { DebugLog.w("Action", "Archive inachevée non effacée : ${it.message}") }
                         throw e
                     }
@@ -1203,6 +1219,10 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
                             throw e
                         }
                         written++
+                        // Avancement de l'opération remis à zéro d'abord : sinon la barre
+                        // compterait un parcours de plus tout en gardant les 100 % du
+                        // précédent, et sauterait en avant puis en arrière.
+                        repository.resetOperationProgress()
                         _selectionExport.value = SelectionExport(written, tracks.size)
                     }
                 }

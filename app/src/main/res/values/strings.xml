@@ -192,6 +192,7 @@
     <string name="selection_export_progress">Export %1$d / %2$d… %3$d %%</string>
     <string name="selection_export_done_zip">%1$d parcours exportés dans l\'archive</string>
     <string name="selection_export_done_files">%1$d fichiers exportés</string>
+    <string name="selection_export_lost">Export interrompu : relancez-le depuis la sélection.</string>
     <string name="selection_export_busy">Un export est déjà en cours</string>
     <string name="common_select_all">Tout sélectionner</string>
     <string name="common_deselect_all">Tout désélectionner</string>
@@ -427,6 +428,8 @@
     <string name="rel_1_0_a">Première version stable</string>
     <string name="rel_2_1_0_a">L\'application suit la langue du téléphone, en 11 langues</string>
     <string name="rel_2_1_0_b">Les notes de version s\'affichent dans votre langue</string>
+    <string name="rel_2_7_a">Historique : le bouton Exporter de la sélection enregistre un parcours en GPX ou KML, ou plusieurs dans un fichier ZIP ou en fichiers séparés</string>
+    <string name="rel_2_7_b">Carte : plus de traits droits qui traversent l\'écran sur les gros fichiers KML en zoomant</string>
     <string name="rel_2_6_5_a">Un parcours importé que vous n\'avez pas encore ouvert porte une pastille «\u00A0Nouveau\u00A0»</string>
     <string name="rel_2_6_5_c">Fichier importé : un trou de plus de 100\u00A0km dans un tracé n\'est plus relié d\'un trait et ne compte plus dans la distance</string>
     <string name="rel_2_6_5_b">La notification d\'enregistrement a un bouton Pause / Reprendre</string>

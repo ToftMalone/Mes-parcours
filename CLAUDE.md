@@ -12,7 +12,7 @@ toutes les données restent sur l'appareil.
   dans `ExampleRobolectricTest`). Anciennement « Sillage ».
 - `applicationId` : `com.toche.mesparcours` — `namespace` Kotlin : `com.example`
 - Licence : GPL-3.0 (`LICENSE`, texte officiel complet de la Free Software Foundation).
-- Version courante : `2.6.5` (`versionCode` 77). Elle n'est écrite qu'une fois,
+- Version courante : `2.7` (`versionCode` 78). Elle n'est écrite qu'une fois,
   dans `app/build.gradle.kts` ; l'écran « À propos » la lit via `BuildConfig.VERSION_NAME`.
   Le suffixe `-thierry` a été abandonné à partir de la `0.9.15`.
 - **Journal des nouveautés** : la liste `RELEASES` de `SettingsTab.kt`.
@@ -161,7 +161,7 @@ fusionner (même règle que l'outil : le plus ancien accueille), exporter, suppr
 quitte le mode. Cinq actions : chacune prend un cinquième de la barre (tient sur
 l'écran extérieur du Fold, 344 dp).
 
-**Exporter la sélection** (après la 2.6.5), demandé par l'auteur. Un parcours : GPX ou
+**Exporter la sélection** (2.7), demandé par l'auteur. Un parcours : GPX ou
 KML, même chemin que la fiche (`saveGPXToUri` / `saveKMLToUri`). Plusieurs : la feuille
 ajoute « Un fichier ZIP » (`CreateDocument("application/zip")`, nom
 `Mes_parcours_aaaa-mm-jj.zip`) ou « Fichiers séparés » (dossier choisi par
@@ -174,7 +174,7 @@ l'export d'une fiche, numéroté « (2) », « (3) »… s'il revient (sans cass
 efface l'archive inachevée, ou dans un dossier le seul fichier en cours. Pendant l'export,
 la barre de sélection en montre l'avancement (« Export 2 / 3… 33 % », vague de
 `WaveProgress`, `TrackViewModel.selectionExport`) ; la sélection reste en place.
-`ExportSelectionTest` (7) verrouille, avec un fournisseur de documents factice ; captures
+Un export à la fois : celui d'une fiche et celui de la sélection se refusent l'un l'autre (`selection_export_busy`). Le choix en attente du sélecteur est gardé par identifiants (`rememberSaveable`) : il survit à la recréation de l'activité ; si les parcours ne se retrouvent plus, le fichier vide créé est effacé (`selection_export_lost`). « Réessayer » n'est proposé que tant que l'historique est affiché (ses lanceurs seraient désinscrits). `ExportSelectionTest` (10, échecs compris) verrouille, avec un fournisseur de documents factice ; captures
 `historique_export_selection`, `historique_export_en_cours`.
 
 **Un parcours importé arrive affiché sur la carte** (l'œil ouvert), à la demande de
@@ -1651,7 +1651,7 @@ d'osmdroid (l'ancien suivi). `GraphicsMode.LEGACY` suffit pour lire positions et
 images. Mesurer en coordonnées, pas en pixels de `toPixels` : la carte avance de moins d'un
 pixel par image.
 
-## Les traits droits du gros KML (après la 2.6.5)
+## Les traits droits du gros KML (2.7)
 
 Rapporté par l'auteur, vidéo de son père à l'appui : sur « Mes traces » (1,55 million de
 points, 607 tracés), au zoom fort, des traits verts droits traversaient les immeubles,
@@ -1722,9 +1722,9 @@ la mémoire.
 ## État actuel
 
 - `assembleDebug` et `testDebugUnitTest` passent.
-- 358 tests unitaires en 38 suites : `ScreensScreenshotTest` (50, captures seules —
+- 361 tests unitaires en 38 suites : `ScreensScreenshotTest` (50, captures seules —
   voir « Refonte de l'interface »), `InterfaceRegressionTest` (7), `FenetreBasseTest` (11),
-  `PliageTest` (4), `TablettesPliantsTest` (9), `ExportSelectionTest` (7), `SuiviCarteTest` (9), `PositionGlideTest` (8), `ZoneVisibleTest` (5),
+  `PliageTest` (4), `TablettesPliantsTest` (9), `ExportSelectionTest` (10), `SuiviCarteTest` (9), `PositionGlideTest` (8), `ZoneVisibleTest` (5),
   `SplashScreenTest` (2), `Iso8601Test` (16), `UpdateManifestTest` (16),
   `CleanTrackTest` (15), `SplitTrackTest` (14), `CutPortionTest` (26), `ExtendTrackTest` (9), `TraceGuardTest` (8), `TrashTest` (12), `DebugLogTest` (5), `TouchLogTest` (2), `BearingTest` (10),
   `SolarTimesTest` (9), `KmlColorTest` (8), `AltitudeSmootherTest` (7), `KmlExportTest` (19), `KmlRoundTripTest` (8),

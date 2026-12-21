@@ -164,10 +164,11 @@ class ExportSelectionTest {
         assertEquals(listOf("Un.kml", "Deux.kml"), names)
     }
 
-    @Test
-    fun les_fichiers_separes_vont_dans_le_dossier_choisi() {
+    /** Installe le fournisseur factice sur un dossier vide, et le renvoie. */
+    private fun documents(failing: Set<String> = emptySet()): File {
         val root = File(context.cacheDir, "dossier").apply { deleteRecursively(); mkdirs() }
         FakeDocuments.root = root
+        FakeDocuments.failing = failing
         // Un fournisseur de documents doit être exporté et protégé par MANAGE_DOCUMENTS,
         // comme ceux d'Android.
         Robolectric.buildContentProvider(FakeDocuments::class.java).create(
@@ -179,6 +180,12 @@ class ExportSelectionTest {
                 writePermission = android.Manifest.permission.MANAGE_DOCUMENTS
             }
         )
+        return root
+    }
+
+    @Test
+    fun les_fichiers_separes_vont_dans_le_dossier_choisi() {
+        val root = documents()
         val tree = DocumentsContract.buildTreeDocumentUri(FakeDocuments.AUTHORITY, "racine")
         val tracks = listOf(track("Sortie", 30, 0), track("Sortie", 20, 1))
         val (count, error) = export(tree, tracks, TrackViewModel.ExportFormat.GPX, asZip = false)
@@ -187,6 +194,46 @@ class ExportSelectionTest {
         assertEquals(setOf("Sortie.gpx", "Sortie (2).gpx"), root.list()!!.toSet())
         assertEquals(30, Regex("<trkpt ").findAll(File(root, "Sortie.gpx").readText()).count())
         assertEquals(20, Regex("<trkpt ").findAll(File(root, "Sortie (2).gpx").readText()).count())
+    }
+
+    @Test
+    fun un_echec_dans_un_dossier_ne_laisse_que_les_fichiers_entiers() {
+        val root = documents(failing = setOf("Deux.gpx"))
+        val tree = DocumentsContract.buildTreeDocumentUri(FakeDocuments.AUTHORITY, "racine")
+        val tracks = listOf(track("Un", 30, 0), track("Deux", 20, 1), track("Trois", 10, 2))
+        val (count, error) = export(tree, tracks, TrackViewModel.ExportFormat.GPX, asZip = false)
+        assertNull(count)
+        assertTrue("l'échec n'est pas signalé", error != null)
+        // Le premier reste entier, celui qui a échoué est effacé, le troisième n'est pas tenté.
+        assertEquals(setOf("Un.gpx"), root.list()!!.toSet())
+        assertNull(viewModel.exportingTrackId.value)
+    }
+
+    @Test
+    fun une_archive_qui_echoue_est_effacee() {
+        val root = documents(failing = setOf("export.zip"))
+        File(root, "export.zip").createNewFile()
+        val doc = DocumentsContract.buildDocumentUri(FakeDocuments.AUTHORITY, "export.zip")
+        val (count, error) = export(doc, listOf(track("Un", 3_000, 0), track("Deux", 20, 1)), TrackViewModel.ExportFormat.GPX, asZip = true)
+        assertNull(count)
+        assertTrue("l'échec n'est pas signalé", error != null)
+        assertFalse("l'archive inachevée est restée", File(root, "export.zip").exists())
+    }
+
+    @Test
+    fun un_seul_export_a_la_fois() {
+        val tracks = listOf(track("Un", 5, 0))
+        viewModel.showSelectionExportForTesting(TrackViewModel.SelectionExport(0, 2))
+        var refused: String? = null
+        viewModel.saveGPXToUri(context, android.net.Uri.fromFile(File(context.cacheDir, "x.gpx")), tracks[0],
+            onSuccess = {}, onError = { refused = it })
+        assertEquals(context.getString(R.string.selection_export_busy), refused)
+        assertNull("l'export refusé a pris la place de l'autre", viewModel.exportingTrackId.value)
+        refused = null
+        viewModel.exportTracks(context, android.net.Uri.fromFile(File(context.cacheDir, "y.zip")), tracks,
+            TrackViewModel.ExportFormat.GPX, asZip = true, onSuccess = {}, onError = { refused = it })
+        assertEquals(context.getString(R.string.selection_export_busy), refused)
+        viewModel.showSelectionExportForTesting(null)
     }
 
     /** Deux parcours dans l'historique, mode sélection ouvert. */
@@ -260,6 +307,8 @@ class ExportSelectionTest {
         companion object {
             const val AUTHORITY = "com.example.test.documents"
             lateinit var root: File
+            /** Documents qui s'ouvrent en lecture seule : leur écriture échoue. */
+            var failing: Set<String> = emptySet()
         }
 
         override fun onCreate() = true
@@ -286,6 +335,9 @@ class ExportSelectionTest {
         }
 
         override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor =
-            ParcelFileDescriptor.open(File(root, documentId), ParcelFileDescriptor.parseMode(mode))
+            ParcelFileDescriptor.open(
+                File(root, documentId),
+                if (documentId in failing) ParcelFileDescriptor.MODE_READ_ONLY else ParcelFileDescriptor.parseMode(mode)
+            )
     }
 }
