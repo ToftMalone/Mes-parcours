@@ -42,6 +42,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.FileCopy
+import androidx.compose.material.icons.rounded.FolderZip
+import com.example.ui.viewmodel.exportFileNames
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Handyman
 import androidx.compose.material.icons.rounded.Hiking
@@ -226,6 +231,89 @@ fun HistoryTab(
             )
         }
     }
+    // Export de la sélection, demandé par l'auteur : un parcours sort en GPX ou en KML
+    // comme depuis sa fiche ; plusieurs, dans une archive ZIP ou en un fichier chacun.
+    // Les parcours visés sont figés à l'ouverture de la feuille : la sélection peut
+    // changer pendant que le sélecteur de fichiers d'Android est ouvert.
+    var exportTargets by remember { mutableStateOf<List<Track>?>(null) }
+    var exportAsZip by remember { mutableStateOf(true) }
+    val pendingExport = remember { arrayOfNulls<Pair<List<Track>, TrackViewModel.ExportFormat>>(1) }
+    val selectionExport by viewModel.selectionExport.collectAsState()
+    val exportingTrackId by viewModel.exportingTrackId.collectAsState()
+    val operationProgress by viewModel.operationProgress.collectAsState()
+    lateinit var relaunchExport: (Boolean) -> Unit
+    val exportFailed: (String) -> Unit = { err ->
+        val zip = exportAsZip
+        messenger.show(
+            context.getString(R.string.export_failed, err),
+            Icons.Rounded.Error,
+            isError = true,
+            actionLabel = context.getString(R.string.common_retry),
+            onAction = { relaunchExport(zip) }
+        )
+    }
+    // Un parcours seul : même chemin que la fiche (saveGPXToUri / saveKMLToUri).
+    val singleExportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.CreateDocument("*/*")
+    ) { uri ->
+        val (targets, format) = pendingExport[0] ?: return@rememberLauncherForActivityResult
+        val track = targets.singleOrNull()
+        if (uri == null || track == null) return@rememberLauncherForActivityResult
+        val name = exportFileNames(listOf(track.name), format.extension).single()
+        val ok = { messenger.show(context.getString(R.string.export_done, name), Icons.Rounded.DownloadDone) }
+        if (format == TrackViewModel.ExportFormat.GPX) {
+            viewModel.saveGPXToUri(context, uri, track, onSuccess = ok, onError = exportFailed)
+        } else {
+            viewModel.saveKMLToUri(context, uri, track, onSuccess = ok, onError = exportFailed)
+        }
+    }
+    val zipExportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        val (targets, format) = pendingExport[0] ?: return@rememberLauncherForActivityResult
+        if (uri == null) return@rememberLauncherForActivityResult
+        viewModel.exportTracks(
+            context, uri, targets, format, asZip = true,
+            onSuccess = { n -> messenger.show(context.getString(R.string.selection_export_done_zip, n), Icons.Rounded.DownloadDone) },
+            onError = exportFailed
+        )
+    }
+    val folderExportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        val (targets, format) = pendingExport[0] ?: return@rememberLauncherForActivityResult
+        if (uri == null) return@rememberLauncherForActivityResult
+        viewModel.exportTracks(
+            context, uri, targets, format, asZip = false,
+            onSuccess = { n -> messenger.show(context.getString(R.string.selection_export_done_files, n), Icons.Rounded.DownloadDone) },
+            onError = exportFailed
+        )
+    }
+    relaunchExport = { zip ->
+        val (targets, format) = pendingExport[0] ?: Pair(emptyList(), TrackViewModel.ExportFormat.GPX)
+        when {
+            targets.isEmpty() -> Unit
+            viewModel.selectionExport.value != null || viewModel.exportingTrackId.value != null ->
+                messenger.show(context.getString(R.string.selection_export_busy), Icons.Rounded.Download)
+            targets.size == 1 ->
+                singleExportLauncher.launch(exportFileNames(listOf(targets.single().name), format.extension).single())
+            zip -> {
+                val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.FRANCE).format(java.util.Date())
+                zipExportLauncher.launch(context.getString(R.string.selection_export_zip_name, day))
+            }
+            else -> folderExportLauncher.launch(null)
+        }
+    }
+    val startExport: (List<Track>, TrackViewModel.ExportFormat) -> Unit = { targets, format ->
+        com.example.util.DebugLog.i(
+            "Action",
+            "Exporter la sélection : ${targets.size} parcours en $format" +
+                if (targets.size > 1) (if (exportAsZip) ", archive ZIP" else ", fichiers séparés") else ""
+        )
+        pendingExport[0] = targets to format
+        relaunchExport(exportAsZip)
+    }
+
     // Un seul import à la fois : le bouton flottant est désactivé pendant l'import, mais
     // celui de l'état vide (« Importer un fichier ») ne l'était pas — et la catégorie est
     // justement vide tant que le premier import n'a pas fini. Deux imports en même temps
@@ -558,7 +646,15 @@ fun HistoryTab(
                 onShow = { viewModel.setTracksShownOnMap(selectedTracks, true) },
                 onHide = { viewModel.setTracksShownOnMap(selectedTracks, false) },
                 onMerge = { confirmBulkMerge = true },
+                onExport = { exportTargets = selectedTracks },
                 onDelete = { confirmBulkDelete = true },
+                exportProgress = when {
+                    selectionExport != null -> selectionExport?.let { e ->
+                        SelectionExportShown(e.done, e.total, (e.done + (operationProgress ?: 0f)) / e.total)
+                    }
+                    exportingTrackId != null -> SelectionExportShown(0, 1, operationProgress ?: 0f)
+                    else -> null
+                },
                 modifier = Modifier.onSizeChanged { selectionBarHeight = with(density) { it.height.toDp() } }
             )
         }
@@ -738,6 +834,69 @@ fun HistoryTab(
             },
             confirmTestTag = "dialog_bulk_merge_confirm"
         )
+    }
+
+    exportTargets?.let { targets ->
+        val several = targets.size > 1
+        MpSheet(onDismissRequest = { exportTargets = null }) {
+            if (several) {
+                SheetHeader(
+                    stringResource(R.string.selection_export_title, targets.size),
+                    stringResource(
+                        if (exportAsZip) R.string.selection_export_subtitle_zip
+                        else R.string.selection_export_subtitle_files
+                    )
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SegmentButton(
+                        stringResource(R.string.selection_export_zip), Icons.Rounded.FolderZip,
+                        selected = exportAsZip,
+                        onClick = { exportAsZip = true },
+                        testTag = "selection_export_zip",
+                        modifier = Modifier.weight(1f)
+                    )
+                    SegmentButton(
+                        stringResource(R.string.selection_export_files), Icons.Rounded.FileCopy,
+                        selected = !exportAsZip,
+                        onClick = { exportAsZip = false },
+                        testTag = "selection_export_files",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            } else {
+                SheetHeader(stringResource(R.string.export_sheet_title), stringResource(R.string.export_sheet_subtitle))
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                ExportCard(
+                    format = "GPX",
+                    description = stringResource(R.string.export_gpx_description),
+                    container = MaterialTheme.colorScheme.primaryContainer,
+                    content = MaterialTheme.colorScheme.onPrimaryContainer,
+                    onClick = {
+                        exportTargets = null
+                        startExport(targets, TrackViewModel.ExportFormat.GPX)
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("selection_export_gpx")
+                )
+                ExportCard(
+                    format = "KML",
+                    description = stringResource(R.string.export_kml_description),
+                    container = MaterialTheme.colorScheme.tertiaryContainer,
+                    content = MaterialTheme.colorScheme.onTertiaryContainer,
+                    onClick = {
+                        exportTargets = null
+                        startExport(targets, TrackViewModel.ExportFormat.KML)
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("selection_export_kml")
+                )
+            }
+        }
     }
 
     tracks.firstOrNull { it.id == refusedTrackId }?.let { track ->
@@ -1186,8 +1345,11 @@ private fun SelectionActionBar(
     onShow: () -> Unit,
     onHide: () -> Unit,
     onMerge: () -> Unit,
+    onExport: () -> Unit,
     onDelete: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Un export de la sélection en cours : la barre en montre l'avancement à la place des actions. */
+    exportProgress: SelectionExportShown? = null
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
@@ -1196,17 +1358,61 @@ private fun SelectionActionBar(
         shadowElevation = 6.dp,
         modifier = modifier.testTag("selection_action_bar")
     ) {
-        Row(
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 6.dp)
-        ) {
-            SelectionAction(Icons.Rounded.Visibility, stringResource(R.string.selection_show), count > 0, onShow, "selection_show")
-            SelectionAction(Icons.Rounded.VisibilityOff, stringResource(R.string.selection_hide), count > 0, onHide, "selection_hide")
-            SelectionAction(Icons.Rounded.Merge, stringResource(R.string.selection_merge), canMerge, onMerge, "selection_merge")
-            SelectionAction(Icons.Rounded.Delete, stringResource(R.string.common_delete), count > 0, onDelete, "selection_delete", tint = colors.error)
+        // Changement de contenu animé à l'intérieur de la surface, jamais sur elle : il
+        // rognerait son ombre (voir « L'ombre tranchée » dans CLAUDE.md).
+        Box(Modifier.animateContentSize(spring(dampingRatio = 0.8f, stiffness = 380f))) {
+            if (exportProgress != null) {
+                SelectionExportProgress(exportProgress)
+            } else {
+                // Cinq actions : chacune prend sa part de la largeur, sans quoi « Supprimer »
+                // sortait de la barre sur un téléphone de 360 dp.
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 6.dp)
+                ) {
+                    val cell = Modifier.weight(1f)
+                    SelectionAction(Icons.Rounded.Visibility, stringResource(R.string.selection_show), count > 0, onShow, "selection_show", modifier = cell)
+                    SelectionAction(Icons.Rounded.VisibilityOff, stringResource(R.string.selection_hide), count > 0, onHide, "selection_hide", modifier = cell)
+                    SelectionAction(Icons.Rounded.Merge, stringResource(R.string.selection_merge), canMerge, onMerge, "selection_merge", modifier = cell)
+                    SelectionAction(Icons.Rounded.Download, stringResource(R.string.selection_export), count > 0, onExport, "selection_export", modifier = cell)
+                    SelectionAction(Icons.Rounded.Delete, stringResource(R.string.common_delete), count > 0, onDelete, "selection_delete", tint = colors.error, modifier = cell)
+                }
+            }
         }
+    }
+}
+
+/** Ce que montre la barre pendant un export : [done] parcours écrits sur [total], [fraction] du tout. */
+private data class SelectionExportShown(val done: Int, val total: Int, val fraction: Float)
+
+@Composable
+private fun SelectionExportProgress(progress: SelectionExportShown) {
+    val shown by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = progress.fraction.coerceIn(0f, 1f),
+        animationSpec = tween(400),
+        label = "selection_export_progress"
+    )
+    val percent = (progress.fraction.coerceIn(0f, 1f) * 100).toInt()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 14.dp)
+            .testTag("selection_export_progress")
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(24.dp))
+            Text(
+                if (progress.total > 1) {
+                    stringResource(R.string.selection_export_progress, (progress.done + 1).coerceAtMost(progress.total), progress.total, percent)
+                } else {
+                    stringResource(R.string.export_progress, percent)
+                },
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp)
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        com.example.ui.component.WaveProgress(progress = shown, modifier = Modifier.fillMaxWidth())
     }
 }
 
@@ -1217,21 +1423,22 @@ private fun SelectionAction(
     enabled: Boolean,
     onClick: () -> Unit,
     testTag: String,
-    tint: Color = MaterialTheme.colorScheme.onSurface
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+    modifier: Modifier = Modifier
 ) {
     val color = if (enabled) tint else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
     val press = remember { MutableInteractionSource() }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
+        modifier = modifier
             .pressScale(press)
             .clip(RoundedCornerShape(20.dp))
             .pressClickable(press, enabled = enabled, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 2.dp, vertical = 8.dp)
             .testTag(testTag)
     ) {
         Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
-        Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = color, maxLines = 1)
+        Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = color, maxLines = 1, softWrap = false)
     }
 }
 

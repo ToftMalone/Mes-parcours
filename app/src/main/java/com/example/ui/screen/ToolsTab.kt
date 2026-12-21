@@ -1666,7 +1666,7 @@ private fun CutOnMapSection(
 }
 
 @Composable
-private fun SegmentButton(
+internal fun SegmentButton(
     label: String,
     icon: ImageVector,
     selected: Boolean,

@@ -222,6 +222,26 @@ class ScreensScreenshotTest {
         shoot("historique_selection", false)
     }
 
+    @Test fun historique_export_selection() {
+        seed(); history(false); waitForTag("history_list")
+        compose.onNodeWithTag("history_start_selection").performClick()
+        waitForTag("selection_action_bar")
+        compose.onNodeWithTag("history_select_all").performClick()
+        compose.onNodeWithTag("selection_export").performClick()
+        waitForTag("selection_export_zip")
+        captureScreenRoboImage("src/test/screenshots/refonte/historique_export_selection_clair.png")
+    }
+
+    @Test fun historique_export_en_cours() {
+        seed(); history(false); waitForTag("history_list")
+        compose.onNodeWithTag("history_start_selection").performClick()
+        waitForTag("selection_action_bar")
+        compose.onNodeWithTag("history_select_all").performClick()
+        viewModel.showSelectionExportForTesting(TrackViewModel.SelectionExport(1, 3))
+        waitForTag("selection_export_progress")
+        shoot("historique_export_en_cours", false)
+    }
+
     @Test fun historique_corbeille() {
         seed()
         runBlocking {

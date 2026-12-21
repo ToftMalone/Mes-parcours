@@ -156,9 +156,26 @@ portent alors une case, « Tout sélectionner » vise la catégorie affichée (c
 d'onglet vide la sélection), et une barre remplace le bouton d'import (en haut, sur le
 titre, dans une fenêtre basse : voir « Fenêtre basse ») : afficher ou
 masquer sur la carte (`TrackDao.setShownOnMap`, par paquets de 500 identifiants),
-fusionner (même règle que l'outil : le plus ancien accueille), supprimer (confirmé ;
-le parcours en cours d'enregistrement est refusé, comme à l'unité). Retour quitte le
-mode.
+fusionner (même règle que l'outil : le plus ancien accueille), exporter, supprimer
+(confirmé ; le parcours en cours d'enregistrement est refusé, comme à l'unité). Retour
+quitte le mode. Cinq actions : chacune prend un cinquième de la barre (tient sur
+l'écran extérieur du Fold, 344 dp).
+
+**Exporter la sélection** (après la 2.6.5), demandé par l'auteur. Un parcours : GPX ou
+KML, même chemin que la fiche (`saveGPXToUri` / `saveKMLToUri`). Plusieurs : la feuille
+ajoute « Un fichier ZIP » (`CreateDocument("application/zip")`, nom
+`Mes_parcours_aaaa-mm-jj.zip`) ou « Fichiers séparés » (dossier choisi par
+`OpenDocumentTree`, un fichier créé par parcours via `DocumentsContract.createDocument`,
+type `application/octet-stream` pour que le fournisseur garde le nom ; pas de
+`androidx.documentfile`, donc pas de dépendance à vérifier). `TrackViewModel.exportTracks`
+passe chaque parcours par `writeTrack`, comme la fiche : tous les points relus en base
+(invariant 3), un parcours à la fois. Noms par `exportFileNames` : nom nettoyé comme à
+l'export d'une fiche, numéroté « (2) », « (3) »… s'il revient (sans casse). Un échec
+efface l'archive inachevée, ou dans un dossier le seul fichier en cours. Pendant l'export,
+la barre de sélection en montre l'avancement (« Export 2 / 3… 33 % », vague de
+`WaveProgress`, `TrackViewModel.selectionExport`) ; la sélection reste en place.
+`ExportSelectionTest` (7) verrouille, avec un fournisseur de documents factice ; captures
+`historique_export_selection`, `historique_export_en_cours`.
 
 **Un parcours importé arrive affiché sur la carte** (l'œil ouvert), à la demande de
 l'auteur, et **seulement les imports** : un enregistrement arrive masqué, une fusion et
@@ -1705,9 +1722,9 @@ la mémoire.
 ## État actuel
 
 - `assembleDebug` et `testDebugUnitTest` passent.
-- 349 tests unitaires en 37 suites : `ScreensScreenshotTest` (48, captures seules —
+- 358 tests unitaires en 38 suites : `ScreensScreenshotTest` (50, captures seules —
   voir « Refonte de l'interface »), `InterfaceRegressionTest` (7), `FenetreBasseTest` (11),
-  `PliageTest` (4), `TablettesPliantsTest` (9), `SuiviCarteTest` (9), `PositionGlideTest` (8), `ZoneVisibleTest` (5),
+  `PliageTest` (4), `TablettesPliantsTest` (9), `ExportSelectionTest` (7), `SuiviCarteTest` (9), `PositionGlideTest` (8), `ZoneVisibleTest` (5),
   `SplashScreenTest` (2), `Iso8601Test` (16), `UpdateManifestTest` (16),
   `CleanTrackTest` (15), `SplitTrackTest` (14), `CutPortionTest` (26), `ExtendTrackTest` (9), `TraceGuardTest` (8), `TrashTest` (12), `DebugLogTest` (5), `TouchLogTest` (2), `BearingTest` (10),
   `SolarTimesTest` (9), `KmlColorTest` (8), `AltitudeSmootherTest` (7), `KmlExportTest` (19), `KmlRoundTripTest` (8),

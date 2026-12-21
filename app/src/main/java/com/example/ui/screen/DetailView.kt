@@ -865,7 +865,7 @@ private fun BottomAction(
 }
 
 @Composable
-private fun ExportCard(
+internal fun ExportCard(
     format: String,
     description: String,
     container: Color,

@@ -182,6 +182,17 @@
         <item quantity="one">%1$d parcours mis à la corbeille</item>
         <item quantity="other">%1$d parcours mis à la corbeille</item>
     </plurals>
+    <string name="selection_export">Exporter</string>
+    <string name="selection_export_title">Exporter %1$d parcours</string>
+    <string name="selection_export_subtitle_zip">Tous les parcours dans une seule archive ZIP. Vous choisirez ensuite où l\'enregistrer.</string>
+    <string name="selection_export_subtitle_files">Un fichier par parcours. Vous choisirez ensuite le dossier où les enregistrer.</string>
+    <string name="selection_export_zip">Un fichier ZIP</string>
+    <string name="selection_export_files">Fichiers séparés</string>
+    <string name="selection_export_zip_name">Mes_parcours_%1$s.zip</string>
+    <string name="selection_export_progress">Export %1$d / %2$d… %3$d %%</string>
+    <string name="selection_export_done_zip">%1$d parcours exportés dans l\'archive</string>
+    <string name="selection_export_done_files">%1$d fichiers exportés</string>
+    <string name="selection_export_busy">Un export est déjà en cours</string>
     <string name="common_select_all">Tout sélectionner</string>
     <string name="common_deselect_all">Tout désélectionner</string>
     <string name="track_show_on_map">Afficher sur la carte</string>

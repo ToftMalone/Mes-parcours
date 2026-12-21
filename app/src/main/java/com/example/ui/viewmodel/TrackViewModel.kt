@@ -980,7 +980,7 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
     // exactement les points importés.
     // ------------------------------------------------------------------
 
-    private enum class ExportFormat(val extension: String) {
+    enum class ExportFormat(val extension: String) {
         GPX(".gpx"),
         KML(".kml")
     }
@@ -1103,6 +1103,123 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
         onError: (String) -> Unit
     ) = exportToUri(context, uri, track, ExportFormat.KML, onSuccess, onError)
 
+    /** Avancement d'un export de plusieurs parcours : [done] écrits sur [total]. */
+    data class SelectionExport(val done: Int, val total: Int)
+
+    private val _selectionExport = MutableStateFlow<SelectionExport?>(null)
+
+    /**
+     * L'export de la sélection de l'historique en cours, null sinon : la barre de la
+     * sélection montre alors l'avancement, parcours après parcours.
+     */
+    val selectionExport: StateFlow<SelectionExport?> = _selectionExport.asStateFlow()
+
+    /** Pour les captures d'écran : un export de la sélection figé en cours. */
+    @androidx.annotation.VisibleForTesting
+    internal fun showSelectionExportForTesting(progress: SelectionExport?) {
+        _selectionExport.value = progress
+    }
+
+    /**
+     * Exporte plusieurs parcours d'un coup, demandé par l'auteur depuis la sélection de
+     * l'historique : dans une seule archive ZIP ([uri] : le fichier choisi), ou en un
+     * fichier par parcours dans un dossier ([uri] : le dossier choisi, accès par
+     * `OpenDocumentTree`). Chaque parcours passe par [writeTrack], comme l'export d'une
+     * fiche : tous ses points relus en base, jamais ceux de l'affichage (invariant 3),
+     * et un seul parcours en mémoire à la fois.
+     *
+     * Un échec n'en laisse rien de trompeur : l'archive à moitié écrite est effacée,
+     * et dans un dossier seul le fichier en cours l'est, ceux déjà écrits restent
+     * entiers. [onSuccess] reçoit le nombre de fichiers écrits.
+     */
+    fun exportTracks(
+        context: Context,
+        uri: android.net.Uri,
+        tracks: List<Track>,
+        format: ExportFormat,
+        asZip: Boolean,
+        onSuccess: (Int) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        DebugLog.i(
+            "Action",
+            "Exporter ${tracks.size} parcours en $format (${if (asZip) "ZIP" else "fichiers séparés"}) vers $uri : " +
+                tracks.joinToString { "#${it.id}" }
+        )
+        if (tracks.isEmpty() || _selectionExport.value != null) return
+        repository.resetOperationProgress()
+        _selectionExport.value = SelectionExport(0, tracks.size)
+        viewModelScope.launch(Dispatchers.IO) {
+            val names = exportFileNames(tracks.map { it.name }, format.extension)
+            var written = 0
+            try {
+                if (asZip) {
+                    try {
+                        val finalUri = ensureUriExtension(context, uri, ".zip")
+                        val stream = openTruncating(context, finalUri)
+                            ?: throw java.io.IOException(context.getString(R.string.err_export_open))
+                        java.util.zip.ZipOutputStream(stream.buffered()).use { zip ->
+                            // Le rédacteur n'est jamais fermé avant la fin : le fermer
+                            // fermerait l'archive. Il est vidé à la fin de chaque entrée.
+                            val writer = zip.bufferedWriter(Charsets.UTF_8)
+                            tracks.forEachIndexed { index, track ->
+                                _exportingTrackId.value = track.id
+                                zip.putNextEntry(java.util.zip.ZipEntry(names[index]))
+                                writeTrack(track, writer, format)
+                                writer.flush()
+                                zip.closeEntry()
+                                written++
+                                _selectionExport.value = SelectionExport(written, tracks.size)
+                            }
+                            writer.flush()
+                        }
+                    } catch (e: Exception) {
+                        runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                            .onFailure { DebugLog.w("Action", "Archive inachevée non effacée : ${it.message}") }
+                        throw e
+                    }
+                } else {
+                    val resolver = context.contentResolver
+                    val parent = android.provider.DocumentsContract.buildDocumentUriUsingTree(
+                        uri,
+                        android.provider.DocumentsContract.getTreeDocumentId(uri)
+                    )
+                    tracks.forEachIndexed { index, track ->
+                        _exportingTrackId.value = track.id
+                        // « application/octet-stream » : le fournisseur garde alors le nom
+                        // tel quel. Avec un type qu'il ne connaît pas (le GPX), il
+                        // ajouterait une extension de son cru.
+                        val doc = android.provider.DocumentsContract.createDocument(
+                            resolver, parent, "application/octet-stream", names[index]
+                        ) ?: throw java.io.IOException(context.getString(R.string.err_export_open))
+                        try {
+                            val stream = openTruncating(context, doc)
+                                ?: throw java.io.IOException(context.getString(R.string.err_export_open))
+                            stream.use { out ->
+                                out.bufferedWriter(Charsets.UTF_8).use { writer -> writeTrack(track, writer, format) }
+                            }
+                        } catch (e: Exception) {
+                            runCatching { android.provider.DocumentsContract.deleteDocument(resolver, doc) }
+                            throw e
+                        }
+                        written++
+                        _selectionExport.value = SelectionExport(written, tracks.size)
+                    }
+                }
+                DebugLog.i("Action", "exportTracks : terminé, $written fichier(s)")
+                kotlinx.coroutines.withContext(Dispatchers.Main) { onSuccess(written) }
+            } catch (e: Exception) {
+                DebugLog.e("Action", "exportTracks : échec après $written fichier(s) sur ${tracks.size}", e)
+                kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    onError(e.userMessage(context, R.string.err_export_failed))
+                }
+            } finally {
+                _exportingTrackId.value = null
+                _selectionExport.value = null
+            }
+        }
+    }
+
     private fun ensureUriExtension(context: Context, uri: android.net.Uri, expectedExtension: String): android.net.Uri {
         try {
             var displayName: String? = null
@@ -1142,3 +1259,29 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
 
 /** Au-delà, le garde-fou résume (« … et n autres ») : la liste doit tenir à l'écran. */
 private const val MAX_WARNING_LINES = 8
+
+/**
+ * Noms des fichiers d'un export de plusieurs parcours, un par nom de [names], dans
+ * l'ordre : le nom du parcours débarrassé de ce qu'un système de fichiers refuserait
+ * (comme pour l'export d'une fiche), puis numéroté s'il revient — deux parcours du même
+ * nom ne doivent pas s'écraser dans l'archive ni dans le dossier. Comparaison sans
+ * casse : la plupart des stockages d'Android ne distinguent pas « A.gpx » de « a.gpx ».
+ */
+internal fun exportFileNames(names: List<String>, extension: String): List<String> {
+    DebugLog.d("Action", "exportFileNames(${names.size}, $extension)")
+    val used = HashSet<String>()
+    return names.map { raw ->
+        val base = raw.replace("[\\\\/:*?\"<>|]".toRegex(), "_")
+            .replace("\\s+".toRegex(), "_")
+            .trim('.', '_')
+            .take(120)
+            .ifEmpty { "parcours" }
+        var candidate = base + extension
+        var n = 2
+        while (!used.add(candidate.lowercase())) {
+            candidate = "$base ($n)$extension"
+            n++
+        }
+        candidate
+    }
+}
