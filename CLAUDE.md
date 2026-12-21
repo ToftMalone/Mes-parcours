@@ -881,6 +881,11 @@ pourquoi. À relire avant d'y toucher.
    le suivi automatique, la republication est périodique et non accrochée au
    recentrage : les positions arrivent environ une fois par seconde et annuleraient un
    effet qui en dépendrait avant la fin de l'animation.
+   Second corollaire : **aucun trait ne relie deux points que rien ne relie**, sur la carte
+   principale comme sur celle des outils. Entre la silhouette et le détail, la carte tirait
+   des traits droits à travers l'écran (voir « Les traits droits du gros KML ») ;
+   `TrackRepository.withRealLines` ne garde un trait entre deux points non voisins que s'il
+   reste hors de la zone, et y dessine les vrais segments.
 4. **Import et export en flux.** `Importer.PointSink` et `Exporter.GpxWriter` /
    `KmlWriter` ne gardent jamais plus d'un lot en mémoire — une trace de plusieurs
    millions de points doit passer. Le KML est parsé en SAX, pas en `XmlPullParser`
@@ -1629,12 +1634,80 @@ d'osmdroid (l'ancien suivi). `GraphicsMode.LEGACY` suffit pour lire positions et
 images. Mesurer en coordonnées, pas en pixels de `toPixels` : la carte avance de moins d'un
 pixel par image.
 
+## Les traits droits du gros KML (après la 2.6.5)
+
+Rapporté par l'auteur, vidéo de son père à l'appui : sur « Mes traces » (1,55 million de
+points, 607 tracés), au zoom fort, des traits verts droits traversaient les immeubles,
+apparaissaient ou disparaissaient selon le zoom. Vu image par image : absents au zoom large,
+ils naissaient en zoomant, toujours de la couleur du tracé voisin.
+
+**La cause.** Au-delà de 60 000 points, `getDisplayPoints` réunit la silhouette (un point sur
+`pointCount / 4 000`, soit environ 388 ici, plus les ruptures) et le détail de la zone
+(l'écran élargi de 60 % de chaque côté). `buildSegmentsFromPoints` reliait tout ce qui se
+suit par identifiant : là où le tracé sortait de la zone, son dernier point était relié au
+point suivant de la silhouette, des centaines de points plus loin ; deux points de la
+silhouette hors zone tiraient de même une corde à travers l'écran, là où le tracé ne passe
+pas. Et un long segment dessiné dans Google Earth, qui traverse l'écran sans y poser un point,
+n'était pas dessiné du tout (« ça disparaît »). La carte des outils (`getPickerPoints`) avait
+déjà la parade ; pas la carte principale, ni celle de la fiche. Agrandir la marge
+(`VIEWPORT_MARGIN`) éloignait les traits du bord sans les supprimer.
+
+**Le correctif** (`TrackRepository.withRealLines`, appelé par `getDisplayPoints` dès que la
+zone ne couvre pas l'essentiel du parcours) : entre deux points affichés non voisins, le trait
+droit n'est gardé que s'il ne touche pas la zone et que rien n'y passe entre les deux (hors
+écran, il garde le tracé continu pendant un glissement, avant le rechargement) ; deux points
+de la zone à un pas de détail l'un de l'autre restent reliés (zone de plus de 40 000 points).
+Sinon, les vrais points d'entre les deux sont relus là où le tracé peut toucher la zone, et
+seuls leurs segments qui la touchent sont dessinés (géométrie en projection de Mercator,
+`ZoneBox`, découpage de Liang et Barsky) : le vrai trait qui sort de la zone, le long segment
+qui la traverse. Le dernier point du parcours est toujours ajouté (`TrackPointMeta.maxId`).
+Les coupures sont posées sur des copies (`isDiscontinuous`), jamais en base.
+
+- **Où relire** : `PointBuckets`, l'emprise de chaque tranche non vide de 32 identifiants
+  (`TrackDao.getBucketBounds`), gardée jusqu'à la prochaine modification : 48 000 tranches,
+  1,5 Mo pour 1,55 million de points. Un segment parti d'une tranche finit sur le premier
+  point de la tranche non vide suivante : il tient dans l'union de leurs deux emprises. On ne
+  relit que les tranches dont cette union touche la zone, quelques dizaines de points autour
+  de chaque passage. **Tranche non vide suivante, et non k + 1** : un lot entier d'un autre
+  parcours glissé entre deux points laissait des tranches vides, et le segment qui les enjambe
+  était coupé en plein écran. **Seules les tranches non vides sont gardées** : leur nombre
+  suit celui des points, pas l'écart des identifiants, qu'un parcours repris après des
+  centaines de coupes porte à des centaines de millions (des tableaux pleins demandaient
+  alors des centaines de Mo, donc un plantage).
+- **Le calcul des emprises se fait en arrière-plan, un à la fois et bloc par bloc** (2 000
+  tranches par lecture, trous d'identifiants sautés par `getNextPointId`). D'un seul coup, le
+  regroupement de SQLite triait toute la trace en mémoire : environ 120 Mo pour 1,55 million
+  de points, contre 19 Mo par blocs, à durée égale (mesuré sur une base de même taille hors
+  téléphone, environ cinq fois la lecture de la silhouette). Il ne retarde pas l'apparition des
+  tracés : en attendant, seuls les traits qui touchent la zone sont relus (au plus 2 000
+  points chacun) ; une fois les emprises prêtes, `pointBoundsRevision` fait recharger la carte
+  et la fiche (ajouté aux `combine` de `TrackViewModel`). Un échec est noté au journal et ne
+  fait jamais planter. Une trace en cours d'enregistrement n'a pas d'emprises.
+- **Bornes** : au plus 40 000 points relus et 800 lectures par rechargement ; au-delà, un trait
+  qui touche la zone est coupé, un trait hors zone est gardé.
+- **Identifiants qui sautent** : un import fait pendant un enregistrement entrecoupe les
+  identifiants des deux parcours. Deux points relus successivement sont de vrais voisins, que
+  leurs identifiants se suivent ou non ; la première version du correctif s'y trompait, et
+  coupait de vrais segments.
+- **Ce qui reste** : un vrai segment qui ne fait que frôler la zone dans sa marge, hors de
+  l'écran, peut manquer ; il n'est pas visible.
+- Journal : « Carte » (« trace #n : k traits droits coupés, m points relus » ; « emprises de
+  n tranches calculées en t ms »).
+
+`ZoneVisibleTest` (5) verrouille sur la géométrie elle-même : aucun trait dessiné qui touche la
+zone sans relier deux vrais voisins, tout vrai segment qui touche l'écran dessiné — boucles
+serrées, long segment seul, long segment au fond d'un virage, identifiants entrecoupés (un
+point, cent cinquante, puis un trou de deux milliards), zone très dense. Quatre de ses tests
+échouent sur le code d'avant (195 traits faux au premier). Le correctif a été relu deux fois
+par des relecteurs indépendants, qui ont trouvé les deux pièges des identifiants et celui de
+la mémoire.
+
 ## État actuel
 
 - `assembleDebug` et `testDebugUnitTest` passent.
-- 344 tests unitaires en 36 suites : `ScreensScreenshotTest` (48, captures seules —
+- 349 tests unitaires en 37 suites : `ScreensScreenshotTest` (48, captures seules —
   voir « Refonte de l'interface »), `InterfaceRegressionTest` (7), `FenetreBasseTest` (11),
-  `PliageTest` (4), `TablettesPliantsTest` (9), `SuiviCarteTest` (9), `PositionGlideTest` (8),
+  `PliageTest` (4), `TablettesPliantsTest` (9), `SuiviCarteTest` (9), `PositionGlideTest` (8), `ZoneVisibleTest` (5),
   `SplashScreenTest` (2), `Iso8601Test` (16), `UpdateManifestTest` (16),
   `CleanTrackTest` (15), `SplitTrackTest` (14), `CutPortionTest` (26), `ExtendTrackTest` (9), `TraceGuardTest` (8), `TrashTest` (12), `DebugLogTest` (5), `TouchLogTest` (2), `BearingTest` (10),
   `SolarTimesTest` (9), `KmlColorTest` (8), `AltitudeSmootherTest` (7), `KmlExportTest` (19), `KmlRoundTripTest` (8),
@@ -2580,7 +2653,8 @@ cache de polylignes par trace serait la marche suivante.
   des tracés tirer des traits droits sur la carte (la silhouette au lieu du détail) au
   bord de l'écran, ce qu'il ne veut pas. Ne pas la réduire. L'effet indirect connu — la
   zone élargie sert aussi à `coversMostOfTrack`, donc l'affichage se rabat plus tôt sur la
-  seule silhouette — est accepté.
+  seule silhouette — est accepté. Les traits droits qui restaient malgré elle avaient une autre cause, corrigée
+  après la 2.6.5 (voir « Les traits droits du gros KML ») : la marge n'y est pour rien.
 - **Réglés après la 2.6.3** : le dénivelé d'un import passe par `ElevationAccumulator`
   comme celui d'un enregistrement (les parcours déjà importés gardent leur ancien
   chiffre) ; le support impérial (`FormatUtils.isMetric`, que plus aucun écran n'écrivait)

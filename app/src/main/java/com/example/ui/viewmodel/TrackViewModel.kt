@@ -275,8 +275,11 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
      */
     val selectedImportedPoints: StateFlow<List<MapTrack>> = combine(
         repository.getSelectedImportedTracksFlow(),
-        _mapViewport.sample(VIEWPORT_SAMPLE_MS)
-    ) { tracks, viewport -> tracks to viewport }
+        _mapViewport.sample(VIEWPORT_SAMPLE_MS),
+        // Emprises d'un gros tracé prêtes : redessiner ses vrais segments (voir
+        // TrackRepository.withRealLines).
+        repository.pointBoundsRevision
+    ) { tracks, viewport, _ -> tracks to viewport }
     .conflate()
     .map { (tracks, viewport) ->
         // Durée et volume de chaque rechargement : la première chose à regarder quand
@@ -359,8 +362,9 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
     val selectedTrackPoints: StateFlow<List<TrackPoint>> = combine(
         _selectedTrackId,
         _mapViewport.sample(VIEWPORT_SAMPLE_MS),
-        liveDetailTick
-    ) { id, viewport, _ -> id to viewport }
+        liveDetailTick,
+        repository.pointBoundsRevision
+    ) { id, viewport, _, _ -> id to viewport }
     .conflate()
     .map { (id, viewport) ->
         if (id != null) {

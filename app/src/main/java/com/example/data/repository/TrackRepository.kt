@@ -21,11 +21,14 @@ import com.example.util.TrackStatsAccumulator
 import com.example.util.TrackStylePreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import androidx.room.withTransaction
 
 class TrackRepository private constructor(private val database: AppDatabase) {
@@ -214,8 +217,47 @@ class TrackRepository private constructor(private val database: AppDatabase) {
      */
     private val skeletonOnlyCoverage = 0.55
 
+    /**
+     * Au plus autant de vrais points relus par affichage pour dessiner les vrais segments à
+     * la place des traits droits de la silhouette (voir [withRealLines]), et au plus autant
+     * de lectures. Au-delà, un trait qui touche la zone est seulement coupé.
+     */
+    private val realLineScanBudget = 40_000
+    private val realLineQueryBudget = 800
+
+    /** Sans emprises par tranche (trace en cours d'enregistrement) : trou relu au plus. */
+    private val realLineMaxGap = 2_000L
+
+    /**
+     * Taille des tranches d'identifiants dont on retient l'emprise ([PointBuckets]) : assez
+     * petite pour ne relire que quelques dizaines de points autour de la zone, assez grande
+     * pour que l'emprise d'un parcours de 1,5 million de points tienne en 1,5 Mo.
+     */
+    private val bucketSize = 32L
+
     private val pointMetaCache = java.util.concurrent.ConcurrentHashMap<Long, TrackPointMeta>()
     private val skeletonCache = java.util.concurrent.ConcurrentHashMap<Long, List<TrackPoint>>()
+    private val bucketCache = java.util.concurrent.ConcurrentHashMap<Long, PointBuckets>()
+
+    /**
+     * Calculs d'emprises en cours. Ils lisent toute la trace (environ cinq fois le coût de la
+     * silhouette, un temps de tri en plus) : faits en arrière-plan pour ne pas retarder
+     * l'apparition des tracés au démarrage. En attendant, [withRealLines] se contente de
+     * relire les trous des traits qui touchent la zone, et [pointBoundsRevision] fait
+     * recharger la carte une fois les emprises prêtes.
+     */
+    private val bucketJobs = java.util.concurrent.ConcurrentHashMap<Long, kotlinx.coroutines.Job>()
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val bucketScope = kotlinx.coroutines.CoroutineScope(
+        // Un calcul à la fois : deux gros tracés affichés ne lisent pas la base en même temps.
+        kotlinx.coroutines.SupervisorJob() + Dispatchers.IO.limitedParallelism(1)
+    )
+    private val _pointBoundsRevision = MutableStateFlow(0)
+    val pointBoundsRevision: StateFlow<Int> = _pointBoundsRevision.asStateFlow()
+
+    /** Les tests attendent les emprises au lieu de les laisser se calculer en arrière-plan. */
+    @androidx.annotation.VisibleForTesting
+    internal var waitForPointBounds = false
 
     /**
      * Points complets des traces sous [fullLoadLimit], gardés d'un appel à l'autre.
@@ -239,6 +281,8 @@ class TrackRepository private constructor(private val database: AppDatabase) {
         com.example.util.DebugLog.d("Base", "invalidatePointCaches(trackId=$trackId)")
         pointMetaCache.remove(trackId)
         skeletonCache.remove(trackId)
+        bucketJobs.remove(trackId)?.cancel()
+        bucketCache.remove(trackId)
         fullPointsCache.remove(trackId)
     }
 
@@ -290,7 +334,7 @@ class TrackRepository private constructor(private val database: AppDatabase) {
             minLon = viewport.minLon,
             maxLon = viewport.maxLon
         )
-        if (inView == 0) return skeleton
+        if (inView == 0) return withRealLines(trackId, skeleton, viewport, 1L, meta, isLive)
 
         val localStride = ceilDiv(inView.toLong(), detailBudget.toLong())
         val detail = trackDao.getDetailPointsInBounds(
@@ -303,7 +347,303 @@ class TrackRepository private constructor(private val database: AppDatabase) {
             maxLon = viewport.maxLon
         )
 
-        return mergeOrderedById(skeleton, detail)
+        return withRealLines(trackId, mergeOrderedById(skeleton, detail), viewport, localStride, meta, isLive)
+    }
+
+    /**
+     * Ne laisse dans [shown] (silhouette et détail de la zone, par identifiants croissants)
+     * aucun trait droit qui traverse la zone [zone] sans suivre le tracé, et y dessine tout
+     * vrai segment qui la touche.
+     *
+     * Rapporté après la 2.6.5, vidéo à l'appui : sur le gros KML du père de l'auteur, des
+     * traits droits traversaient les immeubles au zoom fort, apparaissaient ou disparaissaient
+     * selon le zoom. La silhouette ne garde qu'un point sur quelques centaines : là où le
+     * tracé sortait de la zone, son dernier point était relié au point suivant de la
+     * silhouette, loin sur le parcours, par une ligne qui ne suit rien ; deux points de la
+     * silhouette hors zone tiraient de même une corde à travers l'écran, là où le tracé ne
+     * passe pas ; et un long segment dessiné dans Google Earth, qui traverse l'écran sans y
+     * avoir un seul point, n'était pas dessiné du tout. Élargir la zone (`VIEWPORT_MARGIN`
+     * à 0,60, `MapViewContainer`) éloignait les traits droits du bord sans les supprimer.
+     *
+     * Même règle que la carte des outils ([getPickerPoints]) : aucun trait ne relie deux
+     * points que rien ne relie. Entre deux points affichés qui ne se suivent pas :
+     * - deux points de la zone à un pas de détail l'un de l'autre ([stride]) restent reliés ;
+     * - sinon, les vrais points d'entre les deux sont relus là où le tracé peut toucher la
+     *   zone — les tranches dont l'emprise ([PointBuckets]) la touche —, et seuls leurs
+     *   segments qui la touchent sont dessinés : le vrai trait qui entre dans la zone ou en
+     *   sort, le long segment qui la traverse ;
+     * - le trait droit n'est gardé que s'il ne touche pas la zone et que rien n'y passe
+     *   entre les deux : hors écran, il garde le tracé continu pendant un glissement, avant
+     *   le rechargement.
+     * Le dernier point du parcours est toujours ajouté : la silhouette s'arrêtait au dernier
+     * point retenu.
+     *
+     * Deux points relus successivement sont de vrais voisins, que leurs identifiants se
+     * suivent ou non : un import fait pendant un enregistrement entrecoupe les identifiants
+     * des deux parcours. Les coupures sont posées sur des copies (`isDiscontinuous`), jamais
+     * en base.
+     */
+    private suspend fun withRealLines(
+        trackId: Long,
+        shown: List<TrackPoint>,
+        zone: MapViewport,
+        stride: Long,
+        meta: TrackPointMeta,
+        isLive: Boolean
+    ): List<TrackPoint> {
+        com.example.util.DebugLog.d("Base", "withRealLines(trackId=$trackId, shown=${shown.size} éléments, stride=$stride)")
+        if (shown.isEmpty()) return shown
+        val box = ZoneBox(zone)
+        val buckets = if (isLive) null else pointBuckets(trackId, meta)
+
+        var all = shown
+        val lastId = meta.maxId
+        if (lastId != null && shown.last().id < lastId) {
+            trackDao.getPointsByIds(trackId, listOf(lastId)).firstOrNull()?.let { all = shown + it }
+        }
+
+        val out = ArrayList<TrackPoint>(all.size + 64)
+        var rowBudget = realLineScanBudget.toLong()
+        var queryBudget = realLineQueryBudget
+        var cut = 0
+        var reread = 0
+        out += all[0]
+        for (i in 1 until all.size) {
+            val previous = all[i - 1]
+            val point = all[i]
+            // Deux points qui se suivent : un vrai segment, ou une vraie rupture.
+            if (point.id == previous.id + 1) {
+                out += point
+                continue
+            }
+            val previousIn = box.contains(previous)
+            val pointIn = box.contains(point)
+            if (!point.isDiscontinuous && previousIn && pointIn && point.id - previous.id <= stride) {
+                out += point
+                continue
+            }
+            // Le trait droit de previous à point ne gêne pas s'il n'est pas dessiné (point
+            // ouvre un tronçon) ou s'il reste hors de la zone.
+            val chordHarmless = point.isDiscontinuous ||
+                (!previousIn && !pointIn && !box.touchedBy(previous, point))
+            val ranges = when {
+                buckets != null -> buckets.rangesNear(previous.id, point.id, box)
+                chordHarmless || point.id - previous.id - 1 > realLineMaxGap -> emptyList()
+                else -> listOf((previous.id..point.id) to (point.id - previous.id + 1))
+            }
+            val rows = ranges.sumOf { it.second }
+            val affordable = ranges.isNotEmpty() && rows <= rowBudget && ranges.size <= queryBudget
+
+            var emitted = 0
+            var linked = false
+            if (affordable) {
+                rowBudget -= rows
+                queryBudget -= ranges.size
+                for ((range, _) in ranges) {
+                    val chain = trackDao.getPointsBetween(trackId, range.first - 1, range.last + 1)
+                    reread += chain.size
+                    for (k in 1 until chain.size) {
+                        val a = chain[k - 1]
+                        val b = chain[k]
+                        if (b.isDiscontinuous || !box.touchedBy(a, b)) continue
+                        if (out.last().id != a.id) out += a.copy(isDiscontinuous = true)
+                        if (b.id == point.id) linked = true else out += b
+                        emitted++
+                    }
+                }
+            }
+            when {
+                linked -> out += point
+                emitted == 0 && chordHarmless -> out += point
+                else -> {
+                    out += if (point.isDiscontinuous) point else point.copy(isDiscontinuous = true)
+                    if (!point.isDiscontinuous) cut++
+                }
+            }
+        }
+        if (cut > 0 || reread > 0) {
+            com.example.util.DebugLog.d("Carte", "trace #$trackId : $cut traits droits coupés, $reread points relus")
+        }
+        return out
+    }
+
+    /**
+     * L'emprise de [trackId] par tranches de [bucketSize] identifiants, ou null tant qu'elle
+     * n'est pas calculée : le calcul part en arrière-plan au premier appel (voir [bucketJobs]),
+     * une seule fois par trace, puis le résultat est gardé jusqu'à la prochaine modification.
+     */
+    private suspend fun pointBuckets(trackId: Long, meta: TrackPointMeta): PointBuckets? {
+        com.example.util.DebugLog.d("Base", "pointBuckets(trackId=$trackId)")
+        bucketCache[trackId]?.let { return it }
+        val minId = meta.minId ?: return null
+        val maxId = meta.maxId ?: return null
+        val job = bucketJobs.computeIfAbsent(trackId) {
+            bucketScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                val self = coroutineContext[kotlinx.coroutines.Job]
+                try {
+                    val start = System.nanoTime()
+                    val rows = ArrayList<com.example.data.model.BucketBounds>()
+                    // Bloc par bloc (2 000 tranches), en sautant les trous d'identifiants : le
+                    // tri du regroupement reste petit, et un trou de millions d'identifiants
+                    // (des centaines de coupes faites entre-temps) ne coûte qu'une lecture.
+                    val block = bucketSize * 2_000
+                    var next: Long? = minId
+                    while (next != null && next <= maxId) {
+                        ensureActive()
+                        val from = minId + (next - minId) / bucketSize * bucketSize
+                        val until = from + block
+                        rows += trackDao.getBucketBounds(trackId, minId, bucketSize, from, until).sortedBy { it.bucket }
+                        next = trackDao.getNextPointId(trackId, until)
+                    }
+                    val buckets = PointBuckets(minId, bucketSize, rows)
+                    // Une modification survenue pendant le calcul l'a rendu caduc.
+                    if (bucketJobs[trackId] === self) {
+                        bucketCache[trackId] = buckets
+                        _pointBoundsRevision.update { it + 1 }
+                    }
+                    com.example.util.DebugLog.d(
+                        "Carte",
+                        "trace #$trackId : emprises de ${rows.size} tranches calculées en ${(System.nanoTime() - start) / 1_000_000} ms"
+                    )
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    // Jamais un plantage pour un dessin : sans emprises, la carte relit
+                    // seulement les trous des traits qui touchent la zone.
+                    com.example.util.DebugLog.e("Carte", "trace #$trackId : emprises impossibles à calculer", e)
+                } finally {
+                    if (self != null) bucketJobs.remove(trackId, self)
+                }
+            }
+        }
+        job.start()
+        if (waitForPointBounds) job.join()
+        return bucketCache[trackId]
+    }
+
+    /**
+     * Emprise (latitudes et longitudes extrêmes) de chaque tranche non vide de [size]
+     * identifiants d'une trace, comptées depuis [minId], par numéros de tranche croissants.
+     * Seules les tranches non vides sont gardées : la taille suit le nombre de points, pas
+     * l'écart des identifiants, qu'un parcours repris après des centaines de coupes peut
+     * porter à des centaines de millions.
+     *
+     * Un segment qui part d'une tranche finit sur le premier point de la tranche non vide
+     * suivante : il tient dans l'union de leurs deux emprises (la projection de la carte
+     * conserve l'ordre des latitudes). Si cette union ne touche pas la zone, aucun segment
+     * parti de la tranche ne la touche : c'est ce qui permet de ne relire que quelques
+     * tranches autour de la zone.
+     */
+    private class PointBuckets(
+        private val minId: Long,
+        private val size: Long,
+        rows: List<com.example.data.model.BucketBounds>
+    ) {
+        private val keys = LongArray(rows.size) { rows[it].bucket }
+        private val minLat = DoubleArray(rows.size) { rows[it].minLat }
+        private val maxLat = DoubleArray(rows.size) { rows[it].maxLat }
+        private val minLon = DoubleArray(rows.size) { rows[it].minLon }
+        private val maxLon = DoubleArray(rows.size) { rows[it].maxLon }
+
+        /** Indice de la première tranche non vide de numéro au moins [bucket]. */
+        private fun firstAtLeast(bucket: Long): Int {
+            var lo = 0
+            var hi = keys.size
+            while (lo < hi) {
+                val mid = (lo + hi) ushr 1
+                if (keys[mid] < bucket) lo = mid + 1 else hi = mid
+            }
+            return lo
+        }
+
+        private fun touches(i: Int, j: Int, box: ZoneBox): Boolean = box.touchesBounds(
+            minOf(minLat[i], minLat[j]), maxOf(maxLat[i], maxLat[j]),
+            minOf(minLon[i], minLon[j]), maxOf(maxLon[i], maxLon[j])
+        )
+
+        /**
+         * Les plages d'identifiants, entre [fromId] et [toId] compris, où un segment peut
+         * toucher la zone, chacune avec le nombre de points qu'elle peut contenir au plus :
+         * chaque tranche dont l'emprise, unie à celle de la tranche non vide suivante, la
+         * touche, lue jusqu'au bout de cette suivante (où finit son dernier segment).
+         */
+        fun rangesNear(fromId: Long, toId: Long, box: ZoneBox): List<Pair<LongRange, Long>> {
+            val ranges = ArrayList<Pair<LongRange, Long>>()
+            val lastBucket = (toId - minId) / size
+            var i = firstAtLeast((fromId - minId) / size)
+            while (i < keys.size && keys[i] <= lastBucket) {
+                val j = if (i + 1 < keys.size) i + 1 else i
+                if (touches(i, j, box)) {
+                    val lo = maxOf(fromId, minId + keys[i] * size)
+                    val hi = minOf(toId, minId + (keys[j] + 1) * size - 1)
+                    if (lo <= hi) {
+                        val rows = minOf(hi - lo + 1, 2 * size)
+                        val last = ranges.lastOrNull()
+                        ranges += if (last != null && lo <= last.first.last + 1) {
+                            ranges.removeAt(ranges.lastIndex)
+                            (last.first.first..maxOf(last.first.last, hi)) to
+                                minOf(maxOf(last.first.last, hi) - last.first.first + 1, last.second + 2 * size)
+                        } else {
+                            (lo..hi) to rows
+                        }
+                    }
+                }
+                i++
+            }
+            return ranges
+        }
+    }
+
+    /**
+     * La zone visible dans le plan de la carte : osmdroid tire ses traits droits en
+     * projection de Mercator, et c'est là qu'on regarde si un trait la touche.
+     */
+    private class ZoneBox(private val zone: MapViewport) {
+        private val minY = mercatorY(zone.minLat)
+        private val maxY = mercatorY(zone.maxLat)
+
+        fun contains(p: TrackPoint) =
+            p.latitude >= zone.minLat && p.latitude <= zone.maxLat &&
+                p.longitude >= zone.minLon && p.longitude <= zone.maxLon
+
+        /** Le rectangle de latitudes et longitudes donné touche-t-il la zone ? */
+        fun touchesBounds(minLat: Double, maxLat: Double, minLon: Double, maxLon: Double) =
+            minLat <= zone.maxLat && maxLat >= zone.minLat && minLon <= zone.maxLon && maxLon >= zone.minLon
+
+        /** Le trait droit de [a] à [b] touche-t-il la zone ? Découpage de Liang et Barsky. */
+        fun touchedBy(a: TrackPoint, b: TrackPoint): Boolean {
+            if (contains(a) || contains(b)) return true
+            val x0 = a.longitude
+            val y0 = mercatorY(a.latitude)
+            val dx = b.longitude - x0
+            val dy = mercatorY(b.latitude) - y0
+            var t0 = 0.0
+            var t1 = 1.0
+            val ps = doubleArrayOf(-dx, dx, -dy, dy)
+            val qs = doubleArrayOf(x0 - zone.minLon, zone.maxLon - x0, y0 - minY, maxY - y0)
+            for (k in 0 until 4) {
+                val p = ps[k]
+                val q = qs[k]
+                if (p == 0.0) {
+                    if (q < 0.0) return false
+                } else {
+                    val r = q / p
+                    if (p < 0.0) {
+                        if (r > t1) return false
+                        if (r > t0) t0 = r
+                    } else {
+                        if (r < t0) return false
+                        if (r < t1) t1 = r
+                    }
+                }
+            }
+            return true
+        }
+
+        private fun mercatorY(lat: Double): Double {
+            val phi = Math.toRadians(lat.coerceIn(-85.0, 85.0))
+            return kotlin.math.ln(kotlin.math.tan(Math.PI / 4 + phi / 2))
+        }
     }
 
     /**

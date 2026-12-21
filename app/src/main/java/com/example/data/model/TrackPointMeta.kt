@@ -13,5 +13,10 @@ data class TrackPointMeta(
     val minLat: Double?,
     val maxLat: Double?,
     val minLon: Double?,
-    val maxLon: Double?
+    val maxLon: Double?,
+    /**
+     * Dernier point de la trace : la silhouette n'en garde qu'un sur quelques centaines, et
+     * la fin du tracé s'arrêtait jusque-là au dernier point retenu.
+     */
+    val maxId: Long? = null
 )

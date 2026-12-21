@@ -73,7 +73,7 @@ interface TrackDao {
 
     /** Effectif et emprise géographique d'une trace, calculés une fois puis mis en cache. */
     @Query(
-        "SELECT MIN(id) AS minId, COUNT(*) AS pointCount, " +
+        "SELECT MIN(id) AS minId, MAX(id) AS maxId, COUNT(*) AS pointCount, " +
                 "MIN(latitude) AS minLat, MAX(latitude) AS maxLat, " +
                 "MIN(longitude) AS minLon, MAX(longitude) AS maxLon " +
                 "FROM track_points WHERE trackId = :trackId"
@@ -129,6 +129,47 @@ interface TrackDao {
         minLon: Double,
         maxLon: Double
     ): List<TrackPoint>
+
+    /**
+     * Les points de [trackId] parmi [ids] : les voisins hors zone d'un passage dans la zone
+     * visible, pour que le trait qui en sort soit le vrai. Au plus quelques centaines
+     * d'identifiants par appel (limite de variables de SQLite).
+     */
+    @Query("SELECT * FROM track_points WHERE trackId = :trackId AND id IN (:ids) ORDER BY id ASC")
+    suspend fun getPointsByIds(trackId: Long, ids: List<Long>): List<TrackPoint>
+
+    /**
+     * Emprise de [trackId] par tranches de [size] identifiants comptées depuis [minId], pour
+     * les identifiants de [fromId] (compris) à [untilId] (exclu) : voir
+     * `TrackRepository.pointBuckets`, qui lit la trace bloc par bloc. D'un seul coup, le
+     * regroupement triait toute la trace en mémoire (environ 120 Mo pour 1,5 million de
+     * points, mesuré).
+     */
+    @Query(
+        "SELECT (id - :minId) / :size AS bucket, " +
+                "MIN(latitude) AS minLat, MAX(latitude) AS maxLat, " +
+                "MIN(longitude) AS minLon, MAX(longitude) AS maxLon " +
+                "FROM track_points WHERE trackId = :trackId AND id >= :fromId AND id < :untilId " +
+                "GROUP BY bucket"
+    )
+    suspend fun getBucketBounds(
+        trackId: Long,
+        minId: Long,
+        size: Long,
+        fromId: Long,
+        untilId: Long
+    ): List<com.example.data.model.BucketBounds>
+
+    /** Le premier identifiant de [trackId] à partir de [fromId], null s'il n'y en a plus. */
+    @Query("SELECT MIN(id) FROM track_points WHERE trackId = :trackId AND id >= :fromId")
+    suspend fun getNextPointId(trackId: Long, fromId: Long): Long?
+
+    /** Les points de [trackId] strictement entre [afterId] et [beforeId], dans l'ordre. */
+    @Query(
+        "SELECT * FROM track_points WHERE trackId = :trackId " +
+                "AND id > :afterId AND id < :beforeId ORDER BY id ASC"
+    )
+    suspend fun getPointsBetween(trackId: Long, afterId: Long, beforeId: Long): List<TrackPoint>
 
     // ------------------------------------------------------------------
     // Fusion de parcours, entièrement côté base : les points sont recopiés
