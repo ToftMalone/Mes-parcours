@@ -12,7 +12,7 @@ toutes les données restent sur l'appareil.
   dans `ExampleRobolectricTest`). Anciennement « Sillage ».
 - `applicationId` : `com.toche.mesparcours` — `namespace` Kotlin : `com.example`
 - Licence : GPL-3.0 (`LICENSE`, texte officiel complet de la Free Software Foundation).
-- Version courante : `2.7` (`versionCode` 78). Elle n'est écrite qu'une fois,
+- Version courante : `2.7.1` (`versionCode` 79). Elle n'est écrite qu'une fois,
   dans `app/build.gradle.kts` ; l'écran « À propos » la lit via `BuildConfig.VERSION_NAME`.
   Le suffixe `-thierry` a été abandonné à partir de la `0.9.15`.
 - **Journal des nouveautés** : la liste `RELEASES` de `SettingsTab.kt`.
@@ -2757,7 +2757,7 @@ inadvertance :
   textes `trim_*` et `TrimTrackTest`. `err_clean_too_few` reprend le message de
   « moins de deux points restants », que le rognage partageait.
 
-- Sixième passe, après la 2.7, à la demande de l'auteur (« fais du ménage ») : les
+- Sixième passe, dans la 2.7.1, à la demande de l'auteur (« fais du ménage ») : les
   imports inutilisés, sept couleurs d'échafaudage (`colors.xml`),
   `TrackDao.copyPointsInto` (la fusion passe par `copyPointRangeInto`) et `getPointsByIds`,
   `measurePortion` à deux bornes, `FormatUtils.formatElevation`, le nom et l'activité
