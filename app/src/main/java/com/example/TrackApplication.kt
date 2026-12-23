@@ -25,7 +25,7 @@ class TrackApplication : Application() {
         // Les formats (durées, noms de parcours) ont besoin des ressources hors composition.
         FormatUtils.init(this)
 
-        // Programme la vérification quotidienne de mise à jour — voir
+        // Programme la vérification périodique de mise à jour — voir
         // UpdateCheckWorker pour le choix d'une tâche de fond plutôt que d'une
         // surveillance continue. Sans effet si elle est déjà programmée.
         UpdateCheckWorker.schedule(this)

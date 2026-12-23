@@ -3,7 +3,6 @@
     <string name="app_name" translatable="false">Mes parcours</string>
     <string name="track_name_finished">Parcours du %1$s de %2$s à %3$s</string>
     <string name="track_name_in_progress">Parcours du %1$s à %2$s</string>
-    <string name="track_untitled">Parcours sans titre</string>
     <string name="duration_minutes">%1$d min</string>
     <string name="duration_hours_minutes">%1$d h %2$02d</string>
     <string name="import_default_name">Parcours importé</string>
@@ -112,7 +111,6 @@
     <string name="bg_rationale_title">Enregistrer écran éteint</string>
     <string name="bg_rationale_body">Pour que l\'enregistrement continue quand l\'écran est éteint ou que vous changez d\'app, choisissez « Autoriser tout le temps » dans les réglages de localisation.</string>
     <string name="common_allow">Autoriser</string>
-    <string name="track_new_name">Nouveau parcours</string>
     <string name="gps_alert_lost_resume">L\'enregistrement reprendra dès son retour</string>
     <string name="gps_alert_lost_waiting">Position en attente du signal</string>
     <string name="gps_alert_accuracy">Précision ±%1$d m</string>
@@ -293,7 +291,7 @@
     <string name="tools_title">Outils</string>
     <string name="tools_intro">Transformez vos parcours. Découper, nettoyer et prolonger créent des copies : l\'original reste, sauf si vous choisissez de le supprimer.</string>
     <string name="tool_merge_subtitle">Réunir plusieurs parcours en un seul, dans l\'ordre chronologique.</string>
-    <string name="tool_split_subtitle">Séparer un parcours à chaque tronçon ou longue pause, ou en retirer une portion choisie sur la carte.</string>
+    <string name="tool_split_subtitle">Séparer un parcours à chaque longue pause, ou en retirer une portion choisie sur la carte.</string>
     <string name="tools_back">Retour aux outils</string>
     <string name="tool_done">Terminé</string>
     <string name="picker_change_track">Changer de parcours</string>

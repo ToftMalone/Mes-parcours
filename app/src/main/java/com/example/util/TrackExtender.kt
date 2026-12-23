@@ -8,8 +8,9 @@ import kotlin.math.ceil
  * Fabrique les points d'un tracé dessiné à la main, pour prolonger un parcours
  * (« j'ai arrêté ma trace trop tôt », demandé par le père de l'auteur).
  *
- * Le tracé part de [anchor] — le dernier point du parcours, ou le premier si l'on
- * prolonge par le début — et passe par chaque appui, en lignes droites. Les points
+ * Le tracé part de [anchor] — le dernier point du tronçon prolongé, son premier si l'on
+ * prolonge par le début, ou le point choisi pour une branche — et passe par chaque
+ * appui, en lignes droites. Les points
  * fabriqués portent une heure, déduite de la distance à une vitesse donnée : sans
  * elle, ni durée ni vitesse moyenne n'auraient de sens.
  *

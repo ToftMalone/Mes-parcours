@@ -4,6 +4,9 @@ import com.example.ui.component.readableWidth
 import androidx.compose.foundation.layout.fillMaxHeight
 import com.example.R
 import androidx.compose.ui.res.stringResource
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.material.icons.rounded.Download
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.LinearEasing
@@ -14,7 +17,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -94,11 +96,14 @@ import com.example.ui.component.MpSheet
 import com.example.ui.component.ShapeBadge
 import com.example.ui.component.SheetHeader
 import com.example.ui.component.SunShape
+import com.example.ui.component.trackKindLabel
 import com.example.ui.theme.DisplayFontFamily
 import com.example.ui.theme.StatXlTextStyle
 import com.example.ui.viewmodel.TrackViewModel
+import com.example.ui.viewmodel.exportFileNames
 import com.example.util.FormatUtils
 import com.example.util.TrackStylePreferences
+import com.example.util.haversineMeters
 import kotlinx.coroutines.delay
 
 /** Hauteur de la carte en tête de fiche ; le tiroir de statistiques la recouvre de 32 dp. */
@@ -179,10 +184,14 @@ fun DetailView(
     var showDelete by rememberSaveable { mutableStateOf(false) }
     var showRefused by rememberSaveable { mutableStateOf(false) }
 
-    // Nom de fichier proposé au sélecteur d'Android : celui du parcours, débarrassé
-    // de ce qu'un système de fichiers refuserait.
-    fun fileNameFor(t: Track, extension: String) =
-        t.name.replace("[\\\\/:*?\"<>|]".toRegex(), "_").replace("\\s+".toRegex(), "_") + extension
+    // Nom de fichier proposé au sélecteur d'Android : le même que depuis la sélection de
+    // l'historique.
+    fun fileNameFor(t: Track, extension: String) = exportFileNames(listOf(t.name), extension).single()
+
+    // L'export et son message survivent à la fiche, pas ses lanceurs : « Réessayer » touché
+    // une fois la fiche quittée relancerait un lanceur désinscrit, donc un plantage.
+    val stillShown = remember { booleanArrayOf(true) }
+    DisposableEffect(Unit) { onDispose { stillShown[0] = false } }
 
     lateinit var launchGpx: () -> Unit
     lateinit var launchKml: () -> Unit
@@ -190,12 +199,13 @@ fun DetailView(
     fun onExportResult(fileName: String, retry: () -> Unit) = Pair(
         { messenger.show(context.getString(R.string.export_done, fileName), Icons.Rounded.DownloadDone) },
         { err: String ->
+            val canRetry = stillShown[0]
             messenger.show(
                 context.getString(R.string.export_failed, err),
                 Icons.Rounded.Error,
                 isError = true,
-                actionLabel = context.getString(R.string.common_retry),
-                onAction = retry
+                actionLabel = if (canRetry) context.getString(R.string.common_retry) else null,
+                onAction = if (canRetry) ({ if (stillShown[0]) retry() }) else null
             )
         }
     )
@@ -221,8 +231,25 @@ fun DetailView(
             }
         }
     }
-    launchGpx = { track?.let { gpxLauncher.launch(fileNameFor(it, ".gpx")) } }
-    launchKml = { track?.let { kmlLauncher.launch(fileNameFor(it, ".kml")) } }
+    fun openPicker(launcher: ActivityResultLauncher<String>, extension: String) {
+        val t = track ?: return
+        // Vérifié avant d'ouvrir le sélecteur, qui crée aussitôt le fichier : refusé après
+        // coup, l'export laisserait un fichier vide sous un nom normal.
+        if (viewModel.selectionExport.value != null || viewModel.exportingTrackId.value != null) {
+            messenger.show(context.getString(R.string.selection_export_busy), Icons.Rounded.Download)
+            return
+        }
+        runCatching { launcher.launch(fileNameFor(t, extension)) }.onFailure {
+            com.example.util.DebugLog.e("Action", "Export d'une fiche : sélecteur non lancé", it)
+            messenger.show(
+                context.getString(R.string.export_failed, context.getString(R.string.err_export_open)),
+                Icons.Rounded.Error,
+                isError = true
+            )
+        }
+    }
+    launchGpx = { openPicker(gpxLauncher, ".gpx") }
+    launchKml = { openPicker(kmlLauncher, ".kml") }
 
     BoxWithConstraints(
         modifier = modifier
@@ -737,11 +764,7 @@ private fun DetailTitleStyle() = MaterialTheme.typography.headlineMedium.copy(
 /** « ● Enregistré · Dim. 27 sept. · 09:14 ». */
 @Composable
 private fun TrackMeta(track: Track, trackColor: Color) {
-    val category = when {
-        track.isMerged -> stringResource(R.string.track_kind_merged)
-        track.isImported -> stringResource(R.string.track_kind_imported)
-        else -> stringResource(R.string.track_kind_recorded)
-    }
+    val category = trackKindLabel(track)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1026,22 +1049,14 @@ private fun altitudeProfile(points: List<TrackPoint>): AltitudeProfile? {
         // Un tronçon qui reprend après une pause ne compte pas la distance à vol
         // d'oiseau qui le sépare du précédent, comme partout ailleurs.
         if (!ordered[i].isDiscontinuous) {
-            total += haversine(ordered[i - 1], ordered[i])
+            val a = ordered[i - 1]
+            val b = ordered[i]
+            total += haversineMeters(a.latitude, a.longitude, b.latitude, b.longitude)
         }
         distances[i] = total.toFloat()
     }
     if (total <= 0.0) return null
     return AltitudeProfile(distances, alts.map { it.toFloat() }.toFloatArray(), total, min, max)
-}
-
-private fun haversine(a: TrackPoint, b: TrackPoint): Double {
-    val r = 6_371_000.0
-    val dLat = Math.toRadians(b.latitude - a.latitude)
-    val dLon = Math.toRadians(b.longitude - a.longitude)
-    val h = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-        Math.cos(Math.toRadians(a.latitude)) * Math.cos(Math.toRadians(b.latitude)) *
-        Math.sin(dLon / 2) * Math.sin(dLon / 2)
-    return 2 * r * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h))
 }
 
 @Composable

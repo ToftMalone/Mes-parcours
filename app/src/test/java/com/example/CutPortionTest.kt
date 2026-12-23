@@ -7,6 +7,7 @@ import com.example.data.local.AppDatabase
 import com.example.data.model.Track
 import com.example.data.model.TrackPoint
 import com.example.data.repository.TrackRepository
+import com.example.util.CutPiece
 import com.example.util.PortionBound
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -160,7 +161,7 @@ class CutPortionTest {
         assertTrue("la suite repart de la fin, en ouvrant un tronçon", kept[42].isDiscontinuous)
         assertEquals(1, kept.count { it.isDiscontinuous })
         assertEquals(405.0, db.trackDao.getTrackById(ids[0])!!.totalDistance, 1.0)
-        assertEquals(90.0, repository.measurePortion(trackId, from, to), 0.5)
+        assertEquals(90.0, repository.measurePortion(trackId, listOf(CutPiece(from, to))), 0.5)
     }
 
     @Test
@@ -374,7 +375,7 @@ class CutPortionTest {
     fun `la distance d'une portion s'additionne point à point`() = runBlocking {
         val (trackId, points) = createTrack()
 
-        val meters = repository.measurePortion(trackId, at(points[40]), at(points[59]))
+        val meters = repository.measurePortion(trackId, listOf(CutPiece(at(points[40]), at(points[59]))))
 
         assertEquals(19 * 5.0, meters, 1.0)
     }

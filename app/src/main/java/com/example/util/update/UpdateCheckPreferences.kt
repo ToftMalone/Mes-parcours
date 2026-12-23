@@ -4,10 +4,10 @@ import android.content.Context
 import android.preference.PreferenceManager
 
 /**
- * Empêche de re-signaler chaque jour la même version déjà notifiée une fois.
+ * Empêche de re-signaler à chaque vérification la même version déjà notifiée une fois.
  *
  * Sans elle, `UpdateCheckWorker` renotifierait la même mise à jour ignorée à chaque
- * passage quotidien, tant qu'elle reste la plus récente publiée.
+ * passage, tant qu'elle reste la plus récente publiée.
  */
 internal object UpdateCheckPreferences {
 

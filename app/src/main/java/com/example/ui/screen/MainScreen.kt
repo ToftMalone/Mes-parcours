@@ -42,7 +42,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -179,16 +178,8 @@ fun MainScreen(
     LaunchedEffect(Unit) {
         if (!onboardingWasAlreadyCompletedAtStart) return@LaunchedEffect
 
-        val permissionsToRequest = mutableListOf(
-            Manifest.permission.ACCESS_FINE_LOCATION,
-            Manifest.permission.ACCESS_COARSE_LOCATION
-        )
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            permissionsToRequest.add(Manifest.permission.POST_NOTIFICATIONS)
-        }
-
         if (!hasLocationPermission) {
-            launcher.launch(permissionsToRequest.toTypedArray())
+            launcher.launch(requestedPermissions())
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !hasBackgroundPermission) {
             showBackgroundRationaleDialog = true
         }
@@ -197,14 +188,7 @@ fun MainScreen(
     if (!onboardingCompleted) {
         WelcomeScreen(
             onRequestPermissions = {
-                val permissionsToRequest = mutableListOf(
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION
-                )
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    permissionsToRequest.add(Manifest.permission.POST_NOTIFICATIONS)
-                }
-                launcher.launch(permissionsToRequest.toTypedArray())
+                launcher.launch(requestedPermissions())
             },
             modifier = modifier
         )
@@ -350,13 +334,13 @@ fun MainScreen(
                                     try {
                                         fusedLocationClient.removeLocationUpdates(cb)
                                     } catch (ex: Exception) {
-                                        com.example.util.DebugLog.e("Écran", "exception rattrapée (MainScreen.kt:318)", ex)
+                                        com.example.util.DebugLog.e("Écran", "Position hors enregistrement : retrait après une demande tardive en échec", ex)
                                     }
                                 }
                             }
                     } catch (e: Exception) {
                         isLocationUpdatesActive = false
-                        com.example.util.DebugLog.e("Écran", "exception rattrapée (MainScreen.kt:324)", e)
+                        com.example.util.DebugLog.e("Écran", "Position hors enregistrement : demande en échec", e)
                     }
                 }
             } else if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
@@ -366,7 +350,7 @@ fun MainScreen(
                         try {
                             fusedLocationClient.removeLocationUpdates(it)
                         } catch (e: Exception) {
-                            com.example.util.DebugLog.e("Écran", "exception rattrapée (MainScreen.kt:334)", e)
+                            com.example.util.DebugLog.e("Écran", "Position hors enregistrement : retrait à l'arrêt de l'écran en échec", e)
                         }
                         isLocationUpdatesActive = false
                     }
@@ -385,7 +369,7 @@ fun MainScreen(
                     try {
                         fusedLocationClient.removeLocationUpdates(it)
                     } catch (e: Exception) {
-                        com.example.util.DebugLog.e("Écran", "exception rattrapée (MainScreen.kt:353)", e)
+                        com.example.util.DebugLog.e("Écran", "Position hors enregistrement : retrait à la fermeture de l'écran en échec", e)
                     }
                     isLocationUpdatesActive = false
                 }
@@ -446,17 +430,17 @@ fun MainScreen(
     // retirant de la composition, et `rememberSaveable` ne garde rien de ce qui en sort.
     val tabStates = rememberSaveableStateHolder()
 
+    // Messages brefs en bas d'écran (import réussi, export, erreurs…), partagés par
+    // tous les écrans : voir AppMessageHost.
+    val messenger = remember { AppMessenger() }
+
+    CompositionLocalProvider(LocalAppMessenger provides messenger) {
     // Fond opaque **obligatoire** sous la transition : sans lui, on voit à travers.
     //
     // Le thème hérite de `Theme.DeviceDefault`, dont le fond de fenêtre est sombre.
     // Pendant un fondu, les deux écrans sont à demi transparents en même temps, et ce
     // fond apparaissait entre les deux — d'où le voile noir signalé à l'ouverture d'un
     // parcours comme au retour.
-    // Messages brefs en bas d'écran (import réussi, export, erreurs…), partagés par
-    // tous les écrans : voir AppMessageHost.
-    val messenger = remember { AppMessenger() }
-
-    CompositionLocalProvider(LocalAppMessenger provides messenger) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -594,15 +578,8 @@ fun MainScreen(
                                 viewModel = viewModel,
                                 hasLocationPermission = hasLocationPermission,
                                 onRequestPermission = {
-                                    val permissionsToRequest = mutableListOf(
-                                        Manifest.permission.ACCESS_FINE_LOCATION,
-                                        Manifest.permission.ACCESS_COARSE_LOCATION
-                                    )
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                        permissionsToRequest.add(Manifest.permission.POST_NOTIFICATIONS)
-                                    }
                                     if (!hasLocationPermission) {
-                                        launcher.launch(permissionsToRequest.toTypedArray())
+                                        launcher.launch(requestedPermissions())
                                     } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !hasBackgroundPermission) {
                                         showBackgroundRationaleDialog = true
                                     }
@@ -685,12 +662,6 @@ fun MainScreen(
         }
         }
 
-        // Recherche d'une nouvelle version au démarrage. Ne montre rien tant qu'il
-        // n'y en a pas, et reste inerte tant qu'UpdateConfig n'est pas renseigné.
-        //
-        // Composé en permanence, y compris pendant l'affichage d'un parcours en
-        // détail : c'est ce qui lui permet de garder la mise à jour déjà trouvée.
-        // Seul son affichage est suspendu, pour ne pas recouvrir la vue de détail.
         // Le dock ne disparaît jamais, à la demande de l'auteur : ni dans un outil, ni
         // dans une page de réglages, ni sur la fiche d'un parcours. Posé hors de la
         // transition, il ne glisse pas avec les écrans. Un onglet touché depuis la fiche
@@ -711,6 +682,12 @@ fun MainScreen(
             )
         }
 
+        // Recherche d'une nouvelle version au démarrage. Ne montre rien tant qu'il
+        // n'y en a pas, et reste inerte tant qu'UpdateConfig n'est pas renseigné.
+        //
+        // Composé en permanence, y compris pendant l'affichage d'un parcours en
+        // détail : c'est ce qui lui permet de garder la mise à jour déjà trouvée.
+        // Seul son affichage est suspendu, pour ne pas recouvrir la vue de détail.
         UpdatePrompt(
             reopenTrigger = updateReopenTrigger,
             isVisible = detailId == null,
@@ -891,3 +868,12 @@ internal fun StructureWarningDialog(lines: List<String>, onAnswer: (Boolean) -> 
         }
     }
 }
+
+/** Les autorisations demandées d'un coup : la localisation, et les notifications dès Android 13. */
+private fun requestedPermissions(): Array<String> = buildList {
+    add(Manifest.permission.ACCESS_FINE_LOCATION)
+    add(Manifest.permission.ACCESS_COARSE_LOCATION)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        add(Manifest.permission.POST_NOTIFICATIONS)
+    }
+}.toTypedArray()

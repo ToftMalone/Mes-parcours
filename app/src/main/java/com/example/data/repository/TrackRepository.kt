@@ -13,8 +13,6 @@ import com.example.data.model.TrackPointMeta
 import com.example.util.Importer
 import com.example.util.UserFacingArgumentException
 import com.example.util.UserFacingStateException
-import com.example.util.Exporter
-import com.example.util.MediaStoreExporter
 import com.example.util.StopCollapser
 import com.example.util.TrackExtender
 import com.example.util.TrackStatsAccumulator
@@ -133,8 +131,8 @@ class TrackRepository private constructor(private val database: AppDatabase) {
         )
     }
 
-    suspend fun createNewTrack(name: String, activityType: String): Long {
-        com.example.util.DebugLog.d("Base", "createNewTrack(name=$name, activityType=$activityType)")
+    suspend fun createNewTrack(): Long {
+        com.example.util.DebugLog.d("Base", "createNewTrack()")
         val startTime = System.currentTimeMillis()
         val generatedName = com.example.util.FormatUtils.formatTrackInProgressName(startTime)
         val track = Track(
@@ -289,8 +287,10 @@ class TrackRepository private constructor(private val database: AppDatabase) {
     /**
      * Points à dessiner pour [trackId] compte tenu de la zone visible [viewport].
      *
-     * Ne renvoie jamais plus de ~[skeletonBudget] + [detailBudget] points, quelle que
-     * soit la taille de la trace. Pour les traces courantes (< [fullLoadLimit] points),
+     * Le nombre de points reste borné, quelle que soit la taille de la trace : la
+     * silhouette (~[skeletonBudget], ruptures de tronçon en plus), le détail
+     * ([detailBudget]) et les vrais points relus par [withRealLines]
+     * ([realLineScanBudget]). Pour les traces courantes (< [fullLoadLimit] points),
      * renvoie simplement tous les points, exactement comme auparavant.
      */
     suspend fun getDisplayPoints(trackId: Long, viewport: MapViewport?): List<TrackPoint> {
@@ -399,7 +399,7 @@ class TrackRepository private constructor(private val database: AppDatabase) {
         var all = shown
         val lastId = meta.maxId
         if (lastId != null && shown.last().id < lastId) {
-            trackDao.getPointsByIds(trackId, listOf(lastId)).firstOrNull()?.let { all = shown + it }
+            trackDao.getLastPoint(trackId)?.takeIf { it.id > shown.last().id }?.let { all = shown + it }
         }
 
         val out = ArrayList<TrackPoint>(all.size + 64)
@@ -734,23 +734,6 @@ class TrackRepository private constructor(private val database: AppDatabase) {
     }
 
     /**
-     * Importe un GPX/KML en flux : les points sont écrits en base au fur et à mesure
-     * du parsing, sans jamais charger le fichier entier ni la liste complète des
-     * points en mémoire. La ligne du parcours est insérée d'abord (pour obtenir son
-     * id), puis mise à jour avec les statistiques une fois le parsing terminé.
-     *
-     * **Une transaction par lot, plus une seule pour tout l'import.** Une transaction
-     * unique verrouillait la base en écriture d'un bout à l'autre : importer un gros
-     * KML pendant une sortie figeait l'enregistrement — points GPS, statistiques,
-     * notification — jusqu'à la fin de l'import. Chaque lot ne tient plus le verrou
-     * que le temps de son insertion.
-     *
-     * L'atomicité est rendue à la main : la ligne réservée porte un `startTime`
-     * repère ([Track.IMPORT_PLACEHOLDER_START_TIME]) qui la cache de l'historique, un
-     * échec la supprime avec ses points, et [cleanupInterruptedImports] rattrape au
-     * lancement suivant celle d'un import tué avec l'application.
-     */
-    /**
      * Avancement de l'import en cours, null hors import. [ImportProgress.fraction] est
      * null quand la taille du fichier est inconnue. Vit ici et non dans l'écran : on
      * peut changer d'onglet pendant l'import et retrouver la barre au retour.
@@ -786,6 +769,23 @@ class TrackRepository private constructor(private val database: AppDatabase) {
     @androidx.annotation.VisibleForTesting
     internal var afterImportPlacemark: (() -> Unit)? = null
 
+    /**
+     * Importe un GPX/KML en flux : les points sont écrits en base au fur et à mesure
+     * du parsing, sans jamais charger le fichier entier ni la liste complète des
+     * points en mémoire. La ligne du parcours est insérée d'abord (pour obtenir son
+     * id), puis mise à jour avec les statistiques une fois le parsing terminé.
+     *
+     * **Une transaction par lot, plus une seule pour tout l'import.** Une transaction
+     * unique verrouillait la base en écriture d'un bout à l'autre : importer un gros
+     * KML pendant une sortie figeait l'enregistrement — points GPS, statistiques,
+     * notification — jusqu'à la fin de l'import. Chaque lot ne tient plus le verrou
+     * que le temps de son insertion.
+     *
+     * L'atomicité est rendue à la main : la ligne réservée porte un `startTime`
+     * repère ([Track.IMPORT_PLACEHOLDER_START_TIME]) qui la cache de l'historique, un
+     * échec la supprime avec ses points, et [cleanupInterruptedImports] rattrape au
+     * lancement suivant celle d'un import tué avec l'application.
+     */
     suspend fun importTrackFromUri(context: Context, uri: android.net.Uri): Long =
         withContext(Dispatchers.IO) {
             _importProgress.value = ImportProgress(0f)
@@ -954,8 +954,8 @@ class TrackRepository private constructor(private val database: AppDatabase) {
                 // Repère posé avant la copie : tout ce qui portera un id supérieur
                 // vient d'être inséré par cette étape.
                 val watermark = trackDao.getMaxPointIdGlobal() ?: 0L
-                // Par tranches pour l'avancement : même recopie que copyPointsInto
-                // (jusqu'à sourceMaxId inclus), dans l'ordre des identifiants.
+                // Par tranches pour l'avancement : jusqu'à sourceMaxId inclus,
+                // dans l'ordre des identifiants.
                 copyPointRangeChunked(progress, destinationTrackId, track.id, 0L, sourceMaxId + 1)
 
                 if (trackDao.countPointsAfter(destinationTrackId, watermark) == 0) continue
@@ -1041,40 +1041,10 @@ class TrackRepository private constructor(private val database: AppDatabase) {
         val stats: LiveStats
     )
 
-    /**
-     * Découpe [sourceTrackId] en plusieurs parcours, selon [mode].
-     *
-     * Le parcours d'origine n'est modifié en rien, et n'est supprimé que si
-     * [deleteSource] le demande — les morceaux contiennent alors exactement les mêmes
-     * points, rien n'est perdu.
-     *
-     * Deux temps, et c'est délibéré :
-     *
-     * 1. **Une seule lecture** du parcours, page par page, qui repère les coupures et
-     *    cumule au passage les statistiques de chaque morceau
-     *    ([TrackStatsAccumulator]). Rien d'autre que la page courante n'est en
-     *    mémoire : un parcours de plusieurs millions de points passe. Cette lecture
-     *    se fait **hors transaction**, pour ne pas tenir la base en écriture pendant
-     *    toute sa durée.
-     * 2. **Une transaction unique** qui crée les parcours et fait recopier les points
-     *    par SQLite (`INSERT … SELECT`, invariant 5). Une interruption ne laisse donc
-     *    jamais un découpage à moitié fait.
-     *
-     * Lève [IllegalArgumentException] si le parcours est introuvable ou en cours
-     * d'enregistrement, et [IllegalStateException] s'il n'y a rien à découper.
-     */
     // ------------------------------------------------------------------
     // Avancement des opérations longues (outils, export)
     // ------------------------------------------------------------------
 
-    /**
-     * Avancement de l'opération longue en cours, de 0 à 1 : un outil (découpage,
-     * retrait d'une portion, nettoyage, prolongement, fusion) ou un export. Sur le
-     * fichier Google Earth du père de l'auteur, chacun prend de 10 à 25 s, sans rien à
-     * l'écran que l'animation d'attente. Une seule opération à la fois (un seul écran les
-     * lance) ; la valeur est remise à zéro au début de chacune, et n'est lue par l'écran
-     * que pendant qu'il attend — d'où l'absence de remise à null en fin d'opération.
-     */
     /**
      * Identifiants recopiés par instruction dans [copyPointRangeChunked] : une centaine
      * de pas pour un fichier de 2,9 millions de points, sans multiplier les
@@ -1084,6 +1054,14 @@ class TrackRepository private constructor(private val database: AppDatabase) {
     @androidx.annotation.VisibleForTesting
     internal var copyChunkIds = 30_000L
 
+    /**
+     * Avancement de l'opération longue en cours, de 0 à 1 : un outil (découpage,
+     * retrait d'une portion, nettoyage, prolongement, fusion) ou un export. Sur le
+     * fichier Google Earth du père de l'auteur, chacun prend de 10 à 25 s, sans rien à
+     * l'écran que l'animation d'attente. Une seule opération à la fois (un seul écran les
+     * lance) ; la valeur est remise à zéro au début de chacune, et n'est lue par l'écran
+     * que pendant qu'il attend — d'où l'absence de remise à null en fin d'opération.
+     */
     private val _operationProgress = MutableStateFlow<Float?>(null)
     val operationProgress: StateFlow<Float?> = _operationProgress.asStateFlow()
 
@@ -1152,7 +1130,7 @@ class TrackRepository private constructor(private val database: AppDatabase) {
     }
 
     /**
-     * [TrackDao.copyPointRangeInto] par tranches successives de [COPY_CHUNK_IDS]
+     * [TrackDao.copyPointRangeInto] par tranches successives de [copyChunkIds]
      * identifiants, pour faire avancer la barre pendant la recopie, que SQLite faisait
      * d'un seul tenant. Même résultat : les tranches se suivent dans l'ordre des
      * identifiants, chacune triée (`ORDER BY id`, invariant 5), dans la transaction de
@@ -1177,6 +1155,28 @@ class TrackRepository private constructor(private val database: AppDatabase) {
         }
     }
 
+    /**
+     * Découpe [sourceTrackId] en plusieurs parcours, selon [mode].
+     *
+     * Le parcours d'origine n'est modifié en rien, et n'est supprimé que si
+     * [deleteSource] le demande — les morceaux contiennent alors exactement les mêmes
+     * points, rien n'est perdu.
+     *
+     * Deux temps, et c'est délibéré :
+     *
+     * 1. **Une seule lecture** du parcours, page par page, qui repère les coupures et
+     *    cumule au passage les statistiques de chaque morceau
+     *    ([TrackStatsAccumulator]). Rien d'autre que la page courante n'est en
+     *    mémoire : un parcours de plusieurs millions de points passe. Cette lecture
+     *    se fait **hors transaction**, pour ne pas tenir la base en écriture pendant
+     *    toute sa durée.
+     * 2. **Une transaction unique** qui crée les parcours et fait recopier les points
+     *    par SQLite (`INSERT … SELECT`, invariant 5). Une interruption ne laisse donc
+     *    jamais un découpage à moitié fait.
+     *
+     * Lève [IllegalArgumentException] si le parcours est introuvable ou en cours
+     * d'enregistrement, et [IllegalStateException] s'il n'y a rien à découper.
+     */
     suspend fun splitTrack(
         sourceTrackId: Long,
         mode: SplitMode,
@@ -1312,7 +1312,7 @@ class TrackRepository private constructor(private val database: AppDatabase) {
             }
 
             if (deleteSource) {
-                // L\'original part à la corbeille, comme une suppression à la main.
+                // L'original part à la corbeille, comme une suppression à la main.
                 trackDao.moveToTrash(sourceTrackId, System.currentTimeMillis())
             }
 
@@ -1527,41 +1527,6 @@ class TrackRepository private constructor(private val database: AppDatabase) {
 
     private suspend fun nextIdAfter(trackId: Long, id: Long): Long? =
         trackDao.getPointsPage(trackId, id, 1).firstOrNull()?.id
-
-    /** Distance parcourue entre deux bornes d'un parcours, ruptures de tronçon exclues. */
-    suspend fun measurePortion(
-        trackId: Long,
-        from: com.example.util.PortionBound,
-        to: com.example.util.PortionBound
-    ): Double {
-        com.example.util.DebugLog.d("Base", "measurePortion(trackId=$trackId, from=$from, to=$to)")
-        val low = if (from <= to) from else to
-        val high = if (from <= to) to else from
-        var total = 0.0
-        var previous: TrackPoint = low.point
-        val result = FloatArray(1)
-        fun walk(point: TrackPoint) {
-            if (!point.isDiscontinuous) {
-                android.location.Location.distanceBetween(
-                    previous.latitude, previous.longitude, point.latitude, point.longitude, result
-                )
-                total += result[0]
-            }
-            previous = point
-        }
-        var afterId = low.beforeId
-        scan@ while (true) {
-            val page = trackDao.getPointsPage(trackId, afterId, splitScanPageSize)
-            if (page.isEmpty()) break
-            afterId = page.last().id
-            for (point in page) {
-                if (point.id >= high.afterId) break@scan
-                walk(point)
-            }
-        }
-        walk(if (high.isVertex) high.point else high.point.copy(isDiscontinuous = false))
-        return total
-    }
 
     /**
      * Retire de [sourceTrackId] la portion comprise entre deux bornes choisies sur la
@@ -1782,7 +1747,7 @@ class TrackRepository private constructor(private val database: AppDatabase) {
             .also { com.example.util.DebugLog.d("Base", "planCut : deux tracés, morceaux $it") }
     }
 
-    /** Longueur des morceaux [pieces], en mètres (voir [planCut]). */
+    /** Longueur des morceaux [pieces], en mètres, ruptures de tronçon exclues (voir [planCut]). */
     suspend fun measurePortion(trackId: Long, pieces: List<com.example.util.CutPiece>): Double {
         var total = 0.0
         val result = FloatArray(1)
@@ -2182,7 +2147,7 @@ class TrackRepository private constructor(private val database: AppDatabase) {
             }
             trackDao.clearFirstPointDiscontinuity(newTrackId)
             if (deleteSource) {
-                // L\'original part à la corbeille, comme une suppression à la main.
+                // L'original part à la corbeille, comme une suppression à la main.
                 trackDao.moveToTrash(sourceTrackId, System.currentTimeMillis())
             }
             invalidatePointCaches(sourceTrackId)
@@ -2266,7 +2231,8 @@ class TrackRepository private constructor(private val database: AppDatabase) {
                 startTime = Track.IMPORT_PLACEHOLDER_START_TIME,
                 isRecording = false,
                 // Même héritage que le découpage : la provenance et
-                // l'apparence du parent, mais jamais son affichage sur la carte.
+                // l'apparence du parent. L'affichage sur la carte n'est posé qu'à la fin,
+                // une fois la copie complète.
                 isImported = source.isImported,
                 isMerged = source.isMerged,
                 isSelectedForMap = false,
@@ -2337,7 +2303,7 @@ class TrackRepository private constructor(private val database: AppDatabase) {
                 trackDao.clearFirstPointDiscontinuity(newTrackId)
 
                 if (deleteSource) {
-                    // L\'original part à la corbeille, comme une suppression à la main.
+                    // L'original part à la corbeille, comme une suppression à la main.
                     trackDao.moveToTrash(sourceTrackId, System.currentTimeMillis())
                 }
             }
@@ -2415,7 +2381,7 @@ class TrackRepository private constructor(private val database: AppDatabase) {
             // Ajouté à la liste en direct, pour que l'écran suive immédiatement
             _livePoints.value = _livePoints.value + point
         } catch (e: Exception) {
-            com.example.util.DebugLog.e("Base", "exception rattrapée (TrackRepository.kt:1620)", e)
+            com.example.util.DebugLog.e("Base", "Point GPS non enregistré", e)
         }
     }
 
@@ -2828,8 +2794,10 @@ class TrackRepository private constructor(private val database: AppDatabase) {
      *
      * Simple enveloppe autour de [TrackStatsAccumulator], qui porte le calcul lui-même
      * et sert aussi au découpage, où les points arrivent en flux. Une seconde
-     * implémentation pour les listes finirait par diverger de celle des flux.
+     * implémentation pour les listes finirait par diverger de celle des flux. Ne sert plus
+     * qu'aux tests, qui comparent les deux voies.
      */
+    @androidx.annotation.VisibleForTesting
     fun calculateStatsFromPoints(points: List<TrackPoint>): LiveStats {
         val accumulator = TrackStatsAccumulator()
         for (point in points) accumulator.add(point)
@@ -2839,7 +2807,6 @@ class TrackRepository private constructor(private val database: AppDatabase) {
     companion object {
         /** Points effacés par écriture quand un parcours part pour de bon ([eraseForGood]). */
         private const val ERASE_CHUNK_POINTS = 20_000
-
 
         /** Place libre en dessous de laquelle `VACUUM` ne vaut pas sa réécriture de la base. */
         private const val COMPACT_MIN_FREE_BYTES = 16L * 1024 * 1024

@@ -47,7 +47,6 @@ import com.example.ui.component.PortionPickerMap
 import com.example.ui.component.aboveDock
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.RangeSlider
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Delete
@@ -62,11 +61,9 @@ import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.Merge
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Sort
-import androidx.compose.material.icons.rounded.TimerOff
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material.icons.rounded.Verified
-import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -80,7 +77,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -100,7 +96,6 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -125,6 +120,7 @@ import com.example.ui.component.MpSheet
 import com.example.ui.component.MpSwitch
 import com.example.ui.component.ShapeBadge
 import com.example.ui.component.SheetHeader
+import com.example.ui.component.trackKindLabel
 import com.example.ui.component.SunShape
 import com.example.ui.component.TrackTile
 import com.example.ui.theme.DisplayFontFamily
@@ -133,8 +129,6 @@ import com.example.util.FormatUtils
 import com.example.util.PortionBound
 import kotlinx.coroutines.launch
 import com.example.util.TrackStylePreferences
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.roundToInt
@@ -751,15 +745,6 @@ private fun displayColor(track: Track) = Color(
     TrackStylePreferences.resolveTrackColor(track.displayColor, track.sourceColor, track.isImported, track.isMerged)
 )
 
-@Composable
-private fun categoryOf(track: Track) = stringResource(
-    when {
-        track.isMerged -> R.string.track_kind_merged
-        track.isImported -> R.string.track_kind_imported
-        else -> R.string.track_kind_recorded
-    }
-)
-
 /** Champ de saisie « rempli » de la maquette : fond neutre, trait primaire dessous. */
 @Composable
 private fun FilledField(
@@ -900,7 +885,7 @@ private fun TrackPickerSheet(tracks: List<Track>, selectedId: Long?, onPick: (Tr
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            stringResource(R.string.track_row_subtitle_date, categoryOf(track), FormatUtils.formatShortDate(track.startTime), FormatUtils.formatDistanceShort(track.totalDistance)),
+                            stringResource(R.string.track_row_subtitle_date, trackKindLabel(track), FormatUtils.formatShortDate(track.startTime), FormatUtils.formatDistanceShort(track.totalDistance)),
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1
@@ -1180,7 +1165,7 @@ private fun MergeTrackRow(track: Track, selected: Boolean, onToggle: () -> Unit)
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(track.name, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text("${categoryOf(track)} · ${FormatUtils.formatDistanceShort(track.totalDistance)}", fontSize = 12.sp, color = colors.onSurfaceVariant)
+            Text("${trackKindLabel(track)} · ${FormatUtils.formatDistanceShort(track.totalDistance)}", fontSize = 12.sp, color = colors.onSurfaceVariant)
         }
     }
 }
@@ -1244,21 +1229,8 @@ private fun SplitTrackTool(
     // D'autres parcours en fond pour se repérer, comme dans « Prolonger » (même choix,
     // gardé par le ViewModel) : les appuis les ignorent, seul le parcours choisi est coupé.
     var choosingBackground by remember { mutableStateOf(false) }
-        val backgroundIds = viewModel.extendBackgroundIds.filter { it != selectedTrack?.id }
-    var backgroundPoints by remember { mutableStateOf<Map<Long, List<TrackPoint>>>(emptyMap()) }
-    LaunchedEffect(backgroundIds, viewport) {
-        val box = viewport ?: return@LaunchedEffect
-        backgroundPoints = backgroundIds.associateWith { id ->
-            viewModel.loadPickerPoints(id, box.latSouth, box.latNorth, box.lonWest, box.lonEast)
-        }
-    }
-    val backgroundTracks = backgroundIds.mapNotNull { id ->
-        val other = tracks.find { it.id == id } ?: return@mapNotNull null
-        val shown = backgroundPoints[id] ?: return@mapNotNull null
-        val base = TrackStylePreferences.resolveTrackColor(null, other.sourceColor, other.isImported, other.isMerged)
-        val forced = other.displayColor
-        com.example.ui.component.BackgroundTrack(shown) { forced ?: it.segmentColor ?: base }
-    }
+    val backgroundIds = backgroundTrackIds(viewModel, tracks, selectedTrack?.id)
+    val backgroundTracks = rememberBackgroundTracks(viewModel, tracks, backgroundIds, viewport)
     var cutStart by remember(selectedTrack?.id) { mutableStateOf<PortionBound?>(null) }
     var cutEnd by remember(selectedTrack?.id) { mutableStateOf<PortionBound?>(null) }
     LaunchedEffect(selectedTrack?.id, onMap) {
@@ -1366,7 +1338,7 @@ private fun SplitTrackTool(
         val track = selectedTrack ?: return@ToolScaffold
         SelectedTrackCard(
             track = track,
-            subtitle = stringResource(R.string.track_row_subtitle_date, categoryOf(track), FormatUtils.formatDistanceShort(track.totalDistance), FormatUtils.formatDurationShort(track.duration)),
+            subtitle = stringResource(R.string.track_row_subtitle_date, trackKindLabel(track), FormatUtils.formatDistanceShort(track.totalDistance), FormatUtils.formatDurationShort(track.duration)),
             onClick = { picking = true }
         )
         if (onMap) {
@@ -1498,21 +1470,13 @@ private fun SplitTrackTool(
     }
 
     if (choosingBackground) {
-        MpSheet(onDismissRequest = { choosingBackground = false }) {
-            SheetHeader(stringResource(R.string.extend_background_title), stringResource(R.string.cut_background_subtitle))
-            Spacer(modifier = Modifier.height(14.dp))
-            Column(
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())
-            ) {
-                tracks.filter { it.id != selectedTrack?.id && !it.isRecording }.sortedByDescending { it.startTime }.forEach { other ->
-                    val chosen = other.id in viewModel.extendBackgroundIds
-                    MergeTrackRow(other, chosen) {
-                        if (chosen) viewModel.extendBackgroundIds.remove(other.id) else viewModel.extendBackgroundIds.add(other.id)
-                    }
-                }
-            }
-        }
+        BackgroundTracksSheet(
+            viewModel = viewModel,
+            tracks = tracks,
+            selectedId = selectedTrack?.id,
+            subtitle = stringResource(R.string.cut_background_subtitle),
+            onDismiss = { choosingBackground = false }
+        )
     }
 
     if (picking) {
@@ -1871,13 +1835,75 @@ private fun CleanTrackTool(
     }
 }
 
+// ------------------------------------------- Autres traces en fond (Découper, Prolonger)
+
+/**
+ * Les parcours choisis pour servir de fond, sauf celui sur lequel on travaille et celui en
+ * cours d'enregistrement : la feuille ne le propose pas, il ne pourrait plus être décoché.
+ */
+private fun backgroundTrackIds(viewModel: TrackViewModel, tracks: List<Track>, selectedId: Long?): List<Long> {
+    val available = tracks.filter { it.id != selectedId && !it.isRecording }.mapTo(HashSet()) { it.id }
+    return viewModel.extendBackgroundIds.filter { it in available }
+}
+
+/** Les tracés de fond [ids], leurs points relus à chaque changement de la zone visible. */
+@Composable
+private fun rememberBackgroundTracks(
+    viewModel: TrackViewModel,
+    tracks: List<Track>,
+    ids: List<Long>,
+    viewport: org.osmdroid.util.BoundingBox?
+): List<com.example.ui.component.BackgroundTrack> {
+    var points by remember { mutableStateOf<Map<Long, List<TrackPoint>>>(emptyMap()) }
+    LaunchedEffect(ids, viewport) {
+        val box = viewport ?: return@LaunchedEffect
+        points = ids.associateWith { id ->
+            viewModel.loadPickerPoints(id, box.latSouth, box.latNorth, box.lonWest, box.lonEast)
+        }
+    }
+    return ids.mapNotNull { id ->
+        val other = tracks.find { it.id == id } ?: return@mapNotNull null
+        val shown = points[id] ?: return@mapNotNull null
+        val base = TrackStylePreferences.resolveTrackColor(null, other.sourceColor, other.isImported, other.isMerged)
+        val forced = other.displayColor
+        com.example.ui.component.BackgroundTrack(shown) { forced ?: it.segmentColor ?: base }
+    }
+}
+
+/** La feuille où cocher les parcours affichés en fond. */
+@Composable
+private fun BackgroundTracksSheet(
+    viewModel: TrackViewModel,
+    tracks: List<Track>,
+    selectedId: Long?,
+    subtitle: String,
+    onDismiss: () -> Unit
+) {
+    MpSheet(onDismissRequest = onDismiss) {
+        SheetHeader(stringResource(R.string.extend_background_title), subtitle)
+        Spacer(modifier = Modifier.height(14.dp))
+        Column(
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())
+        ) {
+            tracks.filter { it.id != selectedId && !it.isRecording }.sortedByDescending { it.startTime }.forEach { other ->
+                val chosen = other.id in viewModel.extendBackgroundIds
+                MergeTrackRow(other, chosen) {
+                    if (chosen) viewModel.extendBackgroundIds.remove(other.id) else viewModel.extendBackgroundIds.add(other.id)
+                }
+            }
+        }
+    }
+}
+
 // ------------------------------------------------------------------- Prolonger
 
 /**
  * Prolonger un parcours d'un tracé dessiné à la main, demandé par le père de l'auteur :
  * « si j'ai arrêté ma trace trop tôt, créer des points manuellement sur la carte pour
- * compléter la partie qui manque, comme dans Earth ». Chaque appui sur la carte ajoute
- * un point, relié au précédent ; le premier part du bout du parcours.
+ * compléter la partie qui manque, comme dans Earth ». Un premier appui choisit le point
+ * de départ, bout ou milieu du tracé ; chaque appui suivant ajoute un point relié au
+ * précédent.
  */
 @Composable
 private fun ExtendTrackTool(
@@ -1930,21 +1956,8 @@ private fun ExtendTrackTool(
     // par l'auteur. Seul le parcours choisi est prolongé ; les appuis ignorent ceux-là.
     val camera = remember(selectedTrack?.id) { viewModel.mapCamera }
     var choosingBackground by remember { mutableStateOf(false) }
-    val backgroundIds = viewModel.extendBackgroundIds.filter { it != selectedTrack?.id }
-    var backgroundPoints by remember { mutableStateOf<Map<Long, List<TrackPoint>>>(emptyMap()) }
-    LaunchedEffect(backgroundIds, viewport) {
-        val box = viewport ?: return@LaunchedEffect
-        backgroundPoints = backgroundIds.associateWith { id ->
-            viewModel.loadPickerPoints(id, box.latSouth, box.latNorth, box.lonWest, box.lonEast)
-        }
-    }
-    val backgroundTracks = backgroundIds.mapNotNull { id ->
-        val other = tracks.find { it.id == id } ?: return@mapNotNull null
-        val shown = backgroundPoints[id] ?: return@mapNotNull null
-        val base = TrackStylePreferences.resolveTrackColor(null, other.sourceColor, other.isImported, other.isMerged)
-        val forced = other.displayColor
-        com.example.ui.component.BackgroundTrack(shown) { forced ?: it.segmentColor ?: base }
-    }
+    val backgroundIds = backgroundTrackIds(viewModel, tracks, selectedTrack?.id)
+    val backgroundTracks = rememberBackgroundTracks(viewModel, tracks, backgroundIds, viewport)
 
     val shownPhase = if (phase == ToolPhase.Form && selectedTrack == null) {
         ToolPhase.Need(stringResource(R.string.extend_need_title), stringResource(R.string.extend_need_body))
@@ -2014,7 +2027,7 @@ private fun ExtendTrackTool(
         val track = selectedTrack ?: return@ToolScaffold
         SelectedTrackCard(
             track = track,
-            subtitle = stringResource(R.string.track_row_subtitle_date, categoryOf(track), FormatUtils.formatDistanceShort(track.totalDistance), FormatUtils.formatDurationShort(track.duration)),
+            subtitle = stringResource(R.string.track_row_subtitle_date, trackKindLabel(track), FormatUtils.formatDistanceShort(track.totalDistance), FormatUtils.formatDurationShort(track.duration)),
             onClick = { picking = true }
         )
 
@@ -2134,21 +2147,13 @@ private fun ExtendTrackTool(
     }
 
     if (choosingBackground) {
-        MpSheet(onDismissRequest = { choosingBackground = false }) {
-            SheetHeader(stringResource(R.string.extend_background_title), stringResource(R.string.extend_background_subtitle))
-            Spacer(modifier = Modifier.height(14.dp))
-            Column(
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())
-            ) {
-                tracks.filter { it.id != selectedTrack?.id }.sortedByDescending { it.startTime }.forEach { other ->
-                    val chosen = other.id in viewModel.extendBackgroundIds
-                    MergeTrackRow(other, chosen) {
-                        if (chosen) viewModel.extendBackgroundIds.remove(other.id) else viewModel.extendBackgroundIds.add(other.id)
-                    }
-                }
-            }
-        }
+        BackgroundTracksSheet(
+            viewModel = viewModel,
+            tracks = tracks,
+            selectedId = selectedTrack?.id,
+            subtitle = stringResource(R.string.extend_background_subtitle),
+            onDismiss = { choosingBackground = false }
+        )
     }
 
     if (picking) {

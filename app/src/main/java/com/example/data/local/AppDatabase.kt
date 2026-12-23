@@ -46,9 +46,9 @@ abstract class AppDatabase : RoomDatabase() {
         /**
          * Ajoute l'index (trackId, latitude) utilisé par l'affichage par fenêtre de vue.
          *
-         * Migration explicite et non destructive : la base est construite avec
-         * fallbackToDestructiveMigration(), donc sans cette migration le passage en
-         * version 5 effacerait tous les parcours enregistrés.
+         * Migration explicite et non destructive : sans elle, la base refuserait de
+         * s'ouvrir (avant la 0.11.2, construite avec fallbackToDestructiveMigration(),
+         * elle aurait effacé tous les parcours enregistrés).
          */
         private val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -63,9 +63,8 @@ abstract class AppDatabase : RoomDatabase() {
          * Ajoute la colonne `sourceColor`, la couleur de tracé lue dans le fichier
          * importé.
          *
-         * Même exigence que la migration précédente : sans elle,
-         * fallbackToDestructiveMigration() effacerait tous les parcours de
-         * l'utilisateur au premier lancement de la nouvelle version. La colonne est
+         * Même exigence que la migration précédente : sans elle, la base refuserait de
+         * s'ouvrir au premier lancement de la nouvelle version. La colonne est
          * nullable et sans valeur par défaut — les parcours déjà en base n'ont pas
          * de couleur d'origine, et c'est bien ce qu'il faut enregistrer.
          */

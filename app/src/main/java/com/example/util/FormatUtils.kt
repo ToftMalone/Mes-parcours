@@ -42,10 +42,6 @@ object FormatUtils {
         return String.format(LOCALE, "%.1f km/h", speedMps * 3.6)
     }
 
-    fun formatElevation(elevationMeters: Double): String {
-        return String.format(LOCALE, "%.0f m", elevationMeters)
-    }
-
     /**
      * Nom d'un parcours terminé : « Parcours du 27/09/2026 de 09:14 à 11:02 ». Stocké
      * en base au moment de l'arrêt, comme le serait un nom saisi à la main.

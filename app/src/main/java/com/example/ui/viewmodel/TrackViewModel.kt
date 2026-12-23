@@ -221,7 +221,7 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
     val livePoints: StateFlow<List<TrackPoint>> = repository.livePoints
     val currentTrackId: StateFlow<Long?> = repository.currentTrackId
 
-    // All stored tracks
+    // Tous les parcours, corbeille exceptée.
     val allTracks: StateFlow<List<Track>> = repository.allTracks
         .stateIn(
             scope = viewModelScope,
@@ -380,13 +380,11 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
         initialValue = emptyList()
     )
 
-    fun startRecording(context: Context, trackName: String, activityType: String) {
-        DebugLog.i("Action", "Démarrer un enregistrement « $trackName » ($activityType)")
+    fun startRecording(context: Context) {
+        DebugLog.i("Action", "Démarrer un enregistrement")
         repository.setTrackingState(true)
         val intent = Intent(context, TrackingService::class.java).apply {
             action = TrackingService.ACTION_START
-            putExtra(TrackingService.EXTRA_TRACK_NAME, trackName)
-            putExtra(TrackingService.EXTRA_ACTIVITY_TYPE, activityType)
         }
         androidx.core.content.ContextCompat.startForegroundService(context, intent)
     }
@@ -674,13 +672,6 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
         }
     }
 
-    /**
-     * Découpe un parcours en plusieurs, et renvoie les identifiants créés.
-     *
-     * La lecture des points se fait sur [kotlinx.coroutines.Dispatchers.IO] comme
-     * pour la fusion : elle relit tout le parcours et n'a rien à faire sur le thread
-     * principal.
-     */
     /** Aperçu allégé d'un parcours, pour y choisir une portion sur la carte. */
     suspend fun loadPreviewPoints(trackId: Long): List<com.example.data.model.TrackPoint> =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -781,16 +772,6 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
             repository.measurePortion(trackId, pieces)
         }
 
-    /** Distance de la portion comprise entre deux bornes d'un parcours. */
-    suspend fun measurePortion(
-        trackId: Long,
-        from: com.example.util.PortionBound,
-        to: com.example.util.PortionBound
-    ): Double =
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            repository.measurePortion(trackId, from, to)
-        }
-
     /** La borne exacte d'un appui sur le tracé (voir [TrackRepository.findPortionBound]). */
     suspend fun findPortionBound(
         trackId: Long,
@@ -886,6 +867,13 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
         }
     }
 
+    /**
+     * Découpe un parcours en plusieurs, et renvoie les identifiants créés.
+     *
+     * La lecture des points se fait sur [kotlinx.coroutines.Dispatchers.IO] comme
+     * pour la fusion : elle relit tout le parcours et n'a rien à faire sur le thread
+     * principal.
+     */
     fun splitTrack(
         trackId: Long,
         mode: TrackRepository.SplitMode,
@@ -1053,21 +1041,31 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
         repository.resetOperationProgress()
         _exportingTrackId.value = track.id
         viewModelScope.launch(Dispatchers.IO) {
+            // Le fichier à effacer en cas d'échec : celui qui porte l'extension corrigée,
+            // si ensureUriExtension l'a renommé.
+            var target = uri
+            var opened = false
+            // Un fichier entier ne s'efface plus, même si l'annonce de la réussite échoue
+            // (application refermée à cet instant).
+            var complete = false
             try {
-                val finalUri = ensureUriExtension(context, uri, format.extension)
-                val stream = openTruncating(context, finalUri)
+                target = ensureUriExtension(context, uri, format.extension)
+                val stream = openTruncating(context, target)
                     ?: throw java.io.IOException(context.getString(R.string.err_export_open))
+                opened = true
                 stream.use { outputStream ->
                     outputStream.bufferedWriter(Charsets.UTF_8).use { writer ->
                         writeTrack(track, writer, format)
                     }
                 }
+                complete = true
                 kotlinx.coroutines.withContext(Dispatchers.Main) {
                     DebugLog.i("Action", "exportToUri : terminé")
                     onSuccess()
                 }
             } catch (e: Exception) {
                 DebugLog.e("Action", "exportToUri : échec", e)
+                if (!complete) deleteUnfinished(context, target, opened)
                 kotlinx.coroutines.withContext(Dispatchers.Main) {
                     onError(e.userMessage(context, R.string.err_export_failed))
                 }
@@ -1169,10 +1167,12 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
                     // Le fichier à effacer en cas d'échec : celui qui porte l'extension
                     // corrigée, si ensureUriExtension l'a renommé.
                     var target = uri
+                    var opened = false
                     try {
                         target = ensureUriExtension(context, uri, ".zip")
                         val stream = openTruncating(context, target)
                             ?: throw java.io.IOException(context.getString(R.string.err_export_open))
+                        opened = true
                         java.util.zip.ZipOutputStream(stream.buffered()).use { zip ->
                             // Le rédacteur n'est jamais fermé avant la fin : le fermer
                             // fermerait l'archive. Il est vidé à la fin de chaque entrée.
@@ -1190,8 +1190,7 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
                             writer.flush()
                         }
                     } catch (e: Exception) {
-                        runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, target) }
-                            .onFailure { DebugLog.w("Action", "Archive inachevée non effacée : ${it.message}") }
+                        deleteUnfinished(context, target, opened)
                         throw e
                     }
                 } else {
@@ -1215,7 +1214,8 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
                                 out.bufferedWriter(Charsets.UTF_8).use { writer -> writeTrack(track, writer, format) }
                             }
                         } catch (e: Exception) {
-                            runCatching { android.provider.DocumentsContract.deleteDocument(resolver, doc) }
+                            // Fichier créé à l'instant : rien d'antérieur à préserver.
+                            deleteUnfinished(context, doc, opened = true)
                             throw e
                         }
                         written++
@@ -1240,6 +1240,27 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
         }
     }
 
+    /**
+     * Efface le fichier d'un export qui a échoué, plutôt que de le laisser tronqué sous un
+     * nom normal. Si l'écriture n'a pas commencé ([opened] faux), seul un fichier vide l'est :
+     * l'utilisateur a pu désigner un ancien export, encore intact.
+     */
+    private fun deleteUnfinished(context: Context, uri: android.net.Uri, opened: Boolean) {
+        DebugLog.d("Action", "deleteUnfinished(uri=$uri, opened=$opened)")
+        runCatching {
+            if (opened || isEmptyDocument(context, uri)) {
+                android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri)
+            }
+        }.onFailure { DebugLog.w("Action", "Fichier inachevé non effacé : ${it.message}") }
+    }
+
+    /** Vrai seulement si le fournisseur annonce une taille, et qu'elle est nulle. */
+    private fun isEmptyDocument(context: Context, uri: android.net.Uri): Boolean =
+        context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+            val index = cursor.getColumnIndex(android.provider.OpenableColumns.SIZE)
+            index != -1 && cursor.moveToFirst() && !cursor.isNull(index) && cursor.getLong(index) == 0L
+        } ?: false
+
     private fun ensureUriExtension(context: Context, uri: android.net.Uri, expectedExtension: String): android.net.Uri {
         try {
             var displayName: String? = null
@@ -1260,7 +1281,7 @@ class TrackViewModel(private val repository: TrackRepository, private val appCon
                 }
             }
         } catch (e: Exception) {
-            com.example.util.DebugLog.e("Action", "exception rattrapée (TrackViewModel.kt:918)", e)
+            com.example.util.DebugLog.e("Action", "Extension $expectedExtension non ajoutée au fichier", e)
         }
         return uri
     }
@@ -1295,6 +1316,8 @@ internal fun exportFileNames(names: List<String>, extension: String): List<Strin
             .replace("\\s+".toRegex(), "_")
             .trim('.', '_')
             .take(120)
+            // Un émoji coupé en deux par la limite laisserait une moitié illisible.
+            .trimEnd { it.isHighSurrogate() }
             .ifEmpty { "parcours" }
         var candidate = base + extension
         var n = 2

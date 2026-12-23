@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Permissions for GPS Tracker -->
+    <!-- Localisation et enregistrement en arrière-plan, notifications, réseau -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
@@ -41,7 +40,7 @@
         <!-- configChanges : plier ou déplier un pliant (Galaxy Fold, Flip), ou passer en
              écran partagé, change la taille et la plus petite largeur de l'écran. Sans
              smallestScreenSize et screenLayout, Android recréait l'activité, et l'appli
-             repartait sur Enregistrer en perdant la fiche ou l'outil ouvert, et les
+             repartait sur la carte en perdant la fiche ou l'outil ouvert, et les
              points déjà posés sur la carte. Compose suit lui-même la nouvelle taille. -->
         <activity
             android:name=".MainActivity"
@@ -55,14 +54,15 @@
             </intent-filter>
         </activity>
 
-        <!-- Background GPS tracking service -->
+        <!-- Service d'enregistrement GPS, au premier plan -->
         <service
             android:name="com.example.service.TrackingService"
             android:enabled="true"
             android:exported="false"
             android:foregroundServiceType="location" />
 
-        <!-- File Provider for sharing GPX/KML -->
+        <!-- Expose l'APK de mise à jour à l'installateur et l'archive du journal de débogage
+             à l'application choisie pour l'envoyer (voir file_paths.xml). -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -73,7 +73,7 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
-        <!-- Boot Receiver for reboot & crash recovery -->
+        <!-- Reprise d'un enregistrement interrompu par un redémarrage ou une mise à jour -->
         <receiver
             android:name="com.example.receiver.BootReceiver"
             android:enabled="true"

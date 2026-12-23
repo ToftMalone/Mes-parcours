@@ -1,5 +1,6 @@
 package com.example.ui.component
 
+import com.example.R
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -31,6 +32,7 @@ import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Constraints
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -299,6 +301,16 @@ fun BoxScope.BackgroundMotif(
         )
     }
 }
+
+/** D'où vient un parcours, en un mot : « Fusionné », « Importé » ou « Enregistré ». */
+@Composable
+fun trackKindLabel(track: com.example.data.model.Track): String = stringResource(
+    when {
+        track.isMerged -> R.string.track_kind_merged
+        track.isImported -> R.string.track_kind_imported
+        else -> R.string.track_kind_recorded
+    }
+)
 
 /**
  * Tuile colorée d'un parcours : l'icône d'itinéraire, en blanc sur la couleur du

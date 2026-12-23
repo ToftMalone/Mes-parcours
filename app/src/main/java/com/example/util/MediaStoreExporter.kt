@@ -5,14 +5,13 @@ import android.content.Context
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import android.util.Log
 import java.io.File
 import java.io.FileOutputStream
 import java.io.OutputStream
 import java.io.Writer
 
 object MediaStoreExporter {
-    private const val TAG = "MediaStoreExporter"
+
     /**
      * Sous-dossier de destination dans Téléchargements.
      *
@@ -125,11 +124,9 @@ object MediaStoreExporter {
                 }
             }
             destination.publish()
-            Log.d(TAG, "Successfully streamed $fileName")
             com.example.util.DebugLog.d("Export", "Fichier écrit : $fileName")
             true
         } catch (e: Exception) {
-            android.util.Log.e(TAG, "Failed to save file $fileName locally", e)
             com.example.util.DebugLog.e("Export", "Échec de l'écriture de $fileName", e)
             destination.discard()
             if (e is kotlinx.coroutines.CancellationException) throw e

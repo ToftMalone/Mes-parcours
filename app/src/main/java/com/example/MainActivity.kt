@@ -1,7 +1,6 @@
 package com.example
 
 import android.os.Bundle
-import android.preference.PreferenceManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -27,7 +26,6 @@ import com.example.ui.screen.MainScreen
 import com.example.util.DebugLog
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.viewmodel.TrackViewModel
-import com.example.util.FormatUtils
 
 class MainActivity : ComponentActivity() {
 

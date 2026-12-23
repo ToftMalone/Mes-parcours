@@ -131,14 +131,6 @@ interface TrackDao {
     ): List<TrackPoint>
 
     /**
-     * Les points de [trackId] parmi [ids] : les voisins hors zone d'un passage dans la zone
-     * visible, pour que le trait qui en sort soit le vrai. Au plus quelques centaines
-     * d'identifiants par appel (limite de variables de SQLite).
-     */
-    @Query("SELECT * FROM track_points WHERE trackId = :trackId AND id IN (:ids) ORDER BY id ASC")
-    suspend fun getPointsByIds(trackId: Long, ids: List<Long>): List<TrackPoint>
-
-    /**
      * Emprise de [trackId] par tranches de [size] identifiants comptées depuis [minId], pour
      * les identifiants de [fromId] (compris) à [untilId] (exclu) : voir
      * `TrackRepository.pointBuckets`, qui lit la trace bloc par bloc. D'un seul coup, le
@@ -226,28 +218,12 @@ interface TrackDao {
     suspend fun countPointsAfter(trackId: Long, afterId: Long): Int
 
     /**
-     * Recopie les points de [sourceId] à la fin de [destinationId].
-     *
-     * Le ORDER BY est indispensable : sans lui le planificateur pourrait parcourir
-     * l'index (trackId, latitude) et recopier les points dans l'ordre des latitudes.
-     * La borne [maxSourceId] permet de recopier un parcours dans lui-même sans
-     * relire les lignes que l'on vient d'écrire.
-     */
-    @Query(
-        "INSERT INTO track_points (trackId, latitude, longitude, altitude, speed, timestamp, isDiscontinuous, segmentColor, placemarkId) " +
-                "SELECT :destinationId, latitude, longitude, altitude, speed, timestamp, isDiscontinuous, segmentColor, placemarkId " +
-                "FROM track_points WHERE trackId = :sourceId AND id <= :maxSourceId ORDER BY id ASC"
-    )
-    suspend fun copyPointsInto(destinationId: Long, sourceId: Long, maxSourceId: Long)
-
-    /**
      * Recopie dans [destinationId] les points de [sourceId] dont l'identifiant va de
      * [fromId] inclus à [untilId] exclu. C'est ce qui permet au découpage de verser
      * une tranche du parcours d'origine dans un parcours neuf sans charger un seul
      * point en mémoire.
      *
-     * Le `ORDER BY` est indispensable pour la même raison que dans [copyPointsInto] :
-     * sans lui, le planificateur peut emprunter l'index (trackId, latitude) et
+     * Le `ORDER BY` est indispensable : sans lui, le planificateur peut emprunter l'index (trackId, latitude) et
      * recopier les points dans l'ordre des latitudes plutôt que dans celui du trajet.
      *
      * Pour la dernière tranche, passer `Long.MAX_VALUE` en [untilId].

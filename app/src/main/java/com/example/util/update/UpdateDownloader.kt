@@ -140,8 +140,8 @@ object UpdateDownloader {
             //
             // Ce contrôle ne suffit pas à lui seul : `contentLength` vaut -1 quand le
             // serveur répond en découpage par blocs, et l'on ne saurait alors pas
-            // qu'un téléchargement s'est arrêté en route. C'est l'empreinte qui
-            // tranche vraiment, quand la publication en annonce une.
+            // qu'un téléchargement s'est arrêté en route. C'est l'empreinte,
+            // obligatoire, qui tranche vraiment.
             if (total > 0 && partial.length() != total) {
                 val received = partial.length()
                 partial.delete()

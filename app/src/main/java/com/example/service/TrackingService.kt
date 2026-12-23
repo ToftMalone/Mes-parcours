@@ -104,7 +104,7 @@ class TrackingService : Service() {
     @Volatile
     private var lastNotifiedAtElapsedRealtime = 0L
 
-    // Track state variables
+    // Le parcours en cours d'enregistrement
     @Volatile
     private var trackId: Long = -1
     private var startTimeMs: Long = 0
@@ -235,14 +235,12 @@ class TrackingService : Service() {
 
         when (intent.action) {
             ACTION_START -> {
-                val name = intent.getStringExtra(EXTRA_TRACK_NAME) ?: getString(R.string.track_untitled)
-                val activityType = intent.getStringExtra(EXTRA_ACTIVITY_TYPE) ?: "Randonnée"
                 val existingTrackId = intent.getLongExtra(EXTRA_TRACK_ID, -1L)
                 
                 // IMPORTANT : startForeground dès le démarrage, sans attendre, faute de quoi le système tue le service.
                 startForegroundServiceNotification()
                 
-                startTracking(name, activityType, existingTrackId)
+                startTracking(existingTrackId)
             }
             ACTION_STOP -> {
                 stopTracking()
@@ -258,8 +256,8 @@ class TrackingService : Service() {
         return START_STICKY
     }
 
-    private suspend fun attachToOrRestoreActiveTrack(name: String, activityType: String, existingTrackId: Long = -1L) {
-        com.example.util.DebugLog.d("Service", "attachToOrRestoreActiveTrack(name=$name, activityType=$activityType, existingTrackId=$existingTrackId)")
+    private suspend fun attachToOrRestoreActiveTrack(existingTrackId: Long = -1L) {
+        com.example.util.DebugLog.d("Service", "attachToOrRestoreActiveTrack(existingTrackId=$existingTrackId)")
         // Lu avant toute suspension : une reprise après redémarrage peut se faire en
         // pause, et l'écran ne doit pas afficher « en cours » le temps de la lecture.
         val restorePaused = isPaused
@@ -308,7 +306,7 @@ class TrackingService : Service() {
             // point de la trace reprise faisait compter la distance à vol d'oiseau
             // entre l'ancien tronçon et l'endroit où l'on reprend.
         } else {
-            trackId = repository.createNewTrack(name, activityType)
+            trackId = repository.createNewTrack()
             startTimeMs = System.currentTimeMillis()
             elapsedBaseSeconds = 0
             segmentStartedAtRealtime = 0L
@@ -321,8 +319,8 @@ class TrackingService : Service() {
         }
     }
 
-    private fun startTracking(name: String, activityType: String, existingTrackId: Long = -1L) {
-        com.example.util.DebugLog.d("Service", "startTracking(name=$name, activityType=$activityType, existingTrackId=$existingTrackId)")
+    private fun startTracking(existingTrackId: Long = -1L) {
+        com.example.util.DebugLog.d("Service", "startTracking(existingTrackId=$existingTrackId)")
         hasSession = true
         isServiceStopping = false
         isPaused = false
@@ -340,7 +338,7 @@ class TrackingService : Service() {
             totalSpeedPoints = 0
             speedSumMps = 0.0
 
-            attachToOrRestoreActiveTrack(name, activityType, existingTrackId)
+            attachToOrRestoreActiveTrack(existingTrackId)
 
             // Le GPS n'est armé qu'une fois la préparation finie : aucun point ne peut
             // donc être traité avant que les accumulateurs soient dans leur état de
@@ -434,13 +432,6 @@ class TrackingService : Service() {
     }
 
     /**
-     * Reprise après un redémarrage décidé par le système, sans intention d'origine.
-     *
-     * On ne reprend que s'il reste vraiment un enregistrement ouvert en base. Appeler
-     * [resumeTracking] à l'aveugle créerait sinon un parcours vide : faute de trace
-     * active à retrouver, [attachToOrRestoreActiveTrack] en ouvre une nouvelle.
-     */
-    /**
      * Pause reçue sans enregistrement en cours dans ce service : on la mémorise sur le
      * parcours resté ouvert en base, pour qu'aucune reprise ultérieure ne le relance,
      * puis le service s'arrête — il n'a pas été mis au premier plan et n'a rien à faire.
@@ -455,6 +446,13 @@ class TrackingService : Service() {
         }
     }
 
+    /**
+     * Reprise après un redémarrage décidé par le système, sans intention d'origine.
+     *
+     * On ne reprend que s'il reste vraiment un enregistrement ouvert en base. Appeler
+     * [resumeTracking] à l'aveugle créerait sinon un parcours vide : faute de trace
+     * active à retrouver, [attachToOrRestoreActiveTrack] en ouvre une nouvelle.
+     */
     private fun restoreAfterRestart() {
         com.example.util.DebugLog.d("Service", "restoreAfterRestart()")
         serviceScope.launch {
@@ -489,7 +487,7 @@ class TrackingService : Service() {
         // aux accumulateurs que le traitement des points fait vivre.
         pointScope.launch {
             if (trackId <= 0) {
-                attachToOrRestoreActiveTrack(getString(R.string.track_untitled), "Randonnée")
+                attachToOrRestoreActiveTrack()
             }
             withContext(Dispatchers.Main) { applyState() }
         }
@@ -505,7 +503,7 @@ class TrackingService : Service() {
             try {
                 fusedLocationClient.removeLocationUpdates(locationCallback)
             } catch (e: Exception) {
-                com.example.util.DebugLog.e("Service", "exception rattrapée (TrackingService.kt:493)", e)
+                com.example.util.DebugLog.e("Service", "Arrêt des positions en échec", e)
             }
             isLocationUpdatesActive = false
         }
@@ -580,14 +578,14 @@ class TrackingService : Service() {
                     try {
                         fusedLocationClient.removeLocationUpdates(locationCallback)
                     } catch (ex: Exception) {
-                        com.example.util.DebugLog.e("Service", "exception rattrapée (TrackingService.kt:564)", ex)
+                        com.example.util.DebugLog.e("Service", "Arrêt des positions après une demande tardive en échec", ex)
                     }
                 }
             }
         } catch (e: Exception) {
             isLocationUpdatesActive = false
             appliedLowPower = null
-            com.example.util.DebugLog.e("Service", "exception rattrapée (TrackingService.kt:571)", e)
+            com.example.util.DebugLog.e("Service", "Demande de positions en échec", e)
         }
     }
 
@@ -602,7 +600,7 @@ class TrackingService : Service() {
             var angle = 0.0
             
             while (isLocationUpdatesActive && !isServiceStopping) {
-                kotlinx.coroutines.delay(2000L) // generate simulated location every 2 seconds
+                kotlinx.coroutines.delay(2000L) // une position simulée toutes les 2 secondes
                 
                 // Simule un trajet circulaire à vélo
                 angle += 0.05
@@ -713,7 +711,6 @@ class TrackingService : Service() {
                 elevation.add(currAlt)
             }
 
-            // Record trackpoint
             val point = TrackPoint(
                 trackId = trackId,
                 latitude = currLat,
@@ -730,7 +727,6 @@ class TrackingService : Service() {
             repository.updateUserLocation(point)
 
             if (prevLoc != null) {
-                // Compute distance
                 val distanceResult = FloatArray(1)
                 Location.distanceBetween(
                     prevLoc.latitude,
@@ -740,12 +736,11 @@ class TrackingService : Service() {
                     distanceResult
                 )
                 val dist = distanceResult[0].toDouble()
-                if (dist > 1.0) { // filter out GPS micro-drift
+                if (dist > 1.0) { // écarte la dérive du GPS
                     totalDistanceMeters += dist
                 }
             }
 
-            // Updates max speed
             val speedMps = currSpeed.toDouble()
             if (speedMps > maxSpeedMps) {
                 maxSpeedMps = speedMps
@@ -767,7 +762,6 @@ class TrackingService : Service() {
             // chacun comme un nouveau tronçon. Tout ce qui précède ne suspend pas.
             repository.insertPoint(point)
 
-            // Calculate live statistics
             val avgSpeed = if (totalSpeedPoints > 0) speedSumMps / totalSpeedPoints else 0.0
 
             val stats = LiveStats(
@@ -789,15 +783,15 @@ class TrackingService : Service() {
         com.example.util.DebugLog.d("Service", "updateStatsNotification(force=$force)")
         val stats = repository.liveStats.value
         val km = stats.distanceMeters / 1000.0
-        val formattedKm = String.format("%.2f km", km)
+        val formattedKm = String.format(java.util.Locale.FRANCE, "%.2f km", km)
         
         val hours = stats.durationSec / 3600
         val minutes = (stats.durationSec % 3600) / 60
         val seconds = stats.durationSec % 60
         val formattedTime = if (hours > 0) {
-            String.format("%02d:%02d:%02d", hours, minutes, seconds)
+            String.format(java.util.Locale.FRANCE, "%02d:%02d:%02d", hours, minutes, seconds)
         } else {
-            String.format("%02d:%02d", minutes, seconds)
+            String.format(java.util.Locale.FRANCE, "%02d:%02d", minutes, seconds)
         }
 
         val pausePrefix = if (isPaused) getString(R.string.notif_paused_prefix) else ""
@@ -882,12 +876,12 @@ class TrackingService : Service() {
                 startForeground(NOTIFICATION_ID, notification)
             }
         } catch (e: Exception) {
-            com.example.util.DebugLog.e("Service", "exception rattrapée (TrackingService.kt:847)", e)
+            com.example.util.DebugLog.e("Service", "Passage au premier plan (type localisation) refusé, repli sans type", e)
             try {
                 // Repli sur un service de premier plan sans type
                 startForeground(NOTIFICATION_ID, notification)
             } catch (ex: Exception) {
-                com.example.util.DebugLog.e("Service", "exception rattrapée (TrackingService.kt:852)", ex)
+                com.example.util.DebugLog.e("Service", "Passage au premier plan sans type refusé", ex)
             }
         }
     }
@@ -895,10 +889,10 @@ class TrackingService : Service() {
     /**
      * Gabarit de la notification, construit une seule fois.
      *
-     * Rien n'y varie que le texte : le titre, l'icône, l'action « Arrêter » et surtout
-     * les deux PendingIntent sont identiques d'un bout à l'autre de l'enregistrement.
-     * Les refabriquer à chaque mise à jour — plusieurs milliers de fois par sortie —
-     * ne produisait que du travail.
+     * Il ne porte que ce qui ne change jamais : le titre, l'icône, l'ouverture de
+     * l'application. Le texte et les boutons sont posés par [buildNotification], dont les
+     * PendingIntent ne sont eux aussi fabriqués qu'une fois. Tout refabriquer à chaque
+     * mise à jour — plusieurs milliers de fois par sortie — ne produisait que du travail.
      */
     private val notificationBuilder: NotificationCompat.Builder by lazy {
         val notificationIntent = Intent(this, MainActivity::class.java).apply {
@@ -1015,8 +1009,6 @@ class TrackingService : Service() {
          */
         private const val PAUSED_LOCATION_INTERVAL_MS = 10_000L
         
-        const val EXTRA_TRACK_NAME = "com.example.service.extra.TRACK_NAME"
-        const val EXTRA_ACTIVITY_TYPE = "com.example.service.extra.ACTIVITY_TYPE"
         const val EXTRA_TRACK_ID = "com.example.service.extra.TRACK_ID"
     }
 }

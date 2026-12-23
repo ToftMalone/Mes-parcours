@@ -32,7 +32,7 @@ object Exporter {
             out.append("<gpx version=\"1.1\" creator=\"Mes parcours\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n")
             out.append("  <metadata>\n")
             out.append("    <name>${escapeXml(track.name)}</name>\n")
-            out.append("    <desc>Activity: ${escapeXml(track.activityType)}</desc>\n")
+            out.append("    <desc>Activité : ${escapeXml(track.activityType)}</desc>\n")
             out.append("    <time>${formatTime(track.startTime)}</time>\n")
             out.append("  </metadata>\n")
             out.append("  <trk>\n")
@@ -282,7 +282,7 @@ object Exporter {
             // La mention de l'application n'a rien à faire dans un fichier qu'on rend
             // à Google Earth tel qu'il en venait.
             if (!track.isImported) {
-                out.append("    <description>Track recorded with Mes parcours - ${escapeXml(track.activityType)}</description>\n")
+                out.append("    <description>Parcours enregistré avec Mes parcours - ${escapeXml(track.activityType)}</description>\n")
             }
         }
 

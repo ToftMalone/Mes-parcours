@@ -1,7 +1,6 @@
 *.iml
 .gradle
 .kotlin
-/local.properties
 /.idea/caches
 /.idea/libraries
 /.idea/modules.xml
@@ -19,5 +18,4 @@ local.properties
 # de publier une mise à jour que l'application installerait comme légitime.
 *.jks
 *.keystore
-debug.keystore
 keystore.properties

@@ -7,7 +7,6 @@ import android.content.Context
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import com.example.data.local.AppDatabase
@@ -20,14 +19,12 @@ import java.util.Date
 import java.util.Locale
 
 object AutoBackupManager {
-    private const val TAG = "AutoBackupManager"
     private const val CHANNEL_ID = "auto_backup_channel"
     private const val NOTIFICATION_ID = 8801
 
     fun performAutoBackup(context: Context, trackId: Long) {
         com.example.util.DebugLog.d("Sauvegarde", "performAutoBackup(trackId=$trackId)")
         if (!AutoBackupPreferences.isAutoBackupEnabled(context)) {
-            Log.d(TAG, "Auto backup is disabled in settings")
             com.example.util.DebugLog.d("Sauvegarde", "Sauvegarde automatique désactivée dans les réglages")
             return
         }
@@ -91,7 +88,6 @@ object AutoBackupManager {
                 if (localSuccess) {
                     val formatsStr = formatsList.joinToString(", ")
                     val summaryMsg = context.getString(R.string.autobackup_summary, formatsStr)
-                    Log.d(TAG, summaryMsg)
                     com.example.util.DebugLog.d("Sauvegarde", summaryMsg)
 
                     withContext(Dispatchers.Main) {
@@ -100,7 +96,6 @@ object AutoBackupManager {
                 }
 
             } catch (e: Exception) {
-                android.util.Log.e(TAG, "Error performing auto backup", e)
                 com.example.util.DebugLog.e("Sauvegarde", "Échec de la sauvegarde automatique", e)
             }
         }
@@ -156,7 +151,6 @@ object AutoBackupManager {
 
             notificationManager.notify(NOTIFICATION_ID, notification)
         } catch (e: Exception) {
-            android.util.Log.e(TAG, "Error showing notification", e)
             com.example.util.DebugLog.e("Sauvegarde", "Échec de la notification de sauvegarde", e)
         }
     }

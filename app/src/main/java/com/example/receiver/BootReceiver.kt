@@ -48,11 +48,11 @@ class BootReceiver : BroadcastReceiver() {
                         }
                     } catch (e: Exception) {
                         // Démarrage refusé par le système : même repli que ci-dessus.
-                        com.example.util.DebugLog.e("Démarrage", "exception rattrapée (BootReceiver.kt:44)", e)
+                        com.example.util.DebugLog.e("Démarrage", "Reprise refusée par le système", e)
                         RecordingRecovery.notifyInterrupted(context)
                     }
                 } catch (e: Exception) {
-                    com.example.util.DebugLog.e("Démarrage", "exception rattrapée (BootReceiver.kt:48)", e)
+                    com.example.util.DebugLog.e("Démarrage", "Reprise au démarrage en échec", e)
                 } finally {
                     pendingResult.finish()
                 }

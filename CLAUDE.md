@@ -21,14 +21,13 @@ toutes les données restent sur l'appareil.
     développement se succèdent trop vite pour qu'un historique serve.
   - À partir de la `1.0` : **ajouter** une entrée en tête au lieu de
     remplacer. L'affichage sait déjà présenter plusieurs versions, séparateurs et
-    pastille « actuelle » compris — vérifié en publiant la 1.0 elle-même, qui reste
-    pour l'instant l'entrée unique : la bascule en ajout ne se voit qu'à la
-    prochaine version.
+    pastille « actuelle » compris. La liste va aujourd'hui de la 1.0 à la version
+    courante.
   - La mention « actuelle » se déduit de `BuildConfig.VERSION_NAME` et ne s'affiche
     qu'à partir de deux entrées ; elle n'est jamais à déplacer à la main.
 - Le projet est né d'un échafaudage Google AI Studio, entièrement retiré depuis
   (métadonnées, plugin `secrets`, `GEMINI_API_KEY`, BOM Firebase, README d'origine,
-  ancien `applicationId`). Voir « Identifiant de paquet » plus bas.
+  ancien `applicationId`). Voir « Identité de l'application : gelée » plus bas.
 
 ## Git : tout sur `main`
 
@@ -93,13 +92,13 @@ donc par exemple `0.9.16-debug`). Deux conséquences voulues :
 - L'écran « À propos » d'un APK de debug affiche sans ambiguïté qu'il n'est pas la
   version release, même une fois installé.
 
-**Attention à la clé de debug de l'APK produit en CI.** `debug.keystore` n'étant pas
-versionné, le runner n'en a pas et AGP en fabrique un neuf **à chaque exécution**.
-Deux APK de debug issus de deux exécutions ne portent donc pas la même signature, et
+**Attention à la clé de debug de l'APK compilé dans une session web.** `debug.keystore`
+n'étant pas versionné, un conteneur neuf n'en a pas et AGP en fabrique un **par conteneur**.
+Deux APK de debug issus de deux conteneurs ne portent donc pas la même signature, et
 aucun ne porte celle de la machine de l'auteur : les installer l'un par-dessus
 l'autre échoue avec « package signatures do not match », et il faut désinstaller —
 donc perdre les parcours enregistrés **du debug** (la release, application distincte,
-n'est jamais concernée). Un APK de CI sert à essayer une version, pas à mettre à jour
+n'est jamais concernée). Un tel APK sert à essayer une version, pas à mettre à jour
 une installation existante. Verser un `debug.keystore` fixe au dépôt lèverait la
 limite (une clé de debug n'est pas un secret), au prix de la règle actuelle qui le
 garde dehors.
@@ -121,7 +120,7 @@ AppDatabase / TrackDao  ──  entités Track + TrackPoint
 
 - `data/` — modèles, `TrackDao`, `AppDatabase`, `TrackRepository`
 - `service/TrackingService` — acquisition GPS, accumulateurs de statistiques, notification
-- `ui/component/MapViewContainer` — pont osmdroid ↔ Compose (le plus gros fichier)
+- `ui/component/MapViewContainer` — pont osmdroid ↔ Compose
 - `util/` — `DebugLog` (journal de débogage), `Importer`, `Exporter`, `MediaStoreExporter`, `AutoBackupManager`,
   `SolarTimes`, `TunnelDetector`, `Altitude`, `ElevationAccumulator`, `FormatUtils`,
   `KmlColor`, préférences de style
@@ -174,7 +173,16 @@ l'export d'une fiche, numéroté « (2) », « (3) »… s'il revient (sans cass
 efface l'archive inachevée, ou dans un dossier le seul fichier en cours. Pendant l'export,
 la barre de sélection en montre l'avancement (« Export 2 / 3… 33 % », vague de
 `WaveProgress`, `TrackViewModel.selectionExport`) ; la sélection reste en place.
-Un export à la fois : celui d'une fiche et celui de la sélection se refusent l'un l'autre (`selection_export_busy`). Le choix en attente du sélecteur est gardé par identifiants (`rememberSaveable`) : il survit à la recréation de l'activité ; si les parcours ne se retrouvent plus, le fichier vide créé est effacé (`selection_export_lost`). « Réessayer » n'est proposé que tant que l'historique est affiché (ses lanceurs seraient désinscrits). `ExportSelectionTest` (10, échecs compris) verrouille, avec un fournisseur de documents factice ; captures
+Un export à la fois : celui d'une fiche et celui de la sélection se refusent l'un l'autre
+(`selection_export_busy`), **avant** d'ouvrir le sélecteur, qui crée aussitôt le fichier.
+Le choix en attente du sélecteur est gardé par identifiants (`rememberSaveable`) : il
+survit à la recréation de l'activité ; si les parcours ne se retrouvent plus, le fichier
+vide créé est effacé (`selection_export_lost`). « Réessayer » n'agit que tant que l'écran
+qui l'a proposé, historique ou fiche, est affiché (ses lanceurs seraient désinscrits, d'où
+un plantage). Un export raté n'est jamais laissé tronqué sous un nom normal, celui d'un seul
+parcours compris (`deleteUnfinished`) ; mais tant que l'écriture n'a pas commencé, un fichier
+qui n'est pas vide est gardé : ce peut être un ancien export. `ExportSelectionTest` (13,
+échecs compris) verrouille, avec un fournisseur de documents factice ; captures
 `historique_export_selection`, `historique_export_en_cours`.
 
 **Un parcours importé arrive affiché sur la carte** (l'œil ouvert), à la demande de
@@ -309,11 +317,11 @@ traces ». À l'import, chaque `<Placemark>` devient une ligne `TrackPlacemark` 
 `placemarks`, migration 11→12 : nom, chemin des `<Folder>` joint par `\u001F`,
 couleur, épaisseur `<width>` en ligne ou résolue par `KmlStyleTable.resolveWidth`) et
 ses points portent son identifiant (`TrackPoint.placemarkId`, nullable). Les recopies
-SQL (`copyPointsInto`, `copyPointRangeInto`) emportent la colonne ; nettoyage et
+SQL (`copyPointRangeInto`) emportent la colonne ; nettoyage et
 prolongement aussi. L'export (`KmlWriter`, carte `placemarks` lue par
 `TrackDao.getPlacemarksForTrack`) rouvre un Placemark à chaque changement de tracé,
-ouvre et referme les `<Folder>` au fil de l'eau, et n'écrit plus la mention « Track
-recorded with Mes parcours » pour un parcours importé. Les lignes orphelines sont
+ouvre et referme les `<Folder>` au fil de l'eau, et n'écrit plus la mention « Parcours
+enregistré avec Mes parcours » pour un parcours importé. Les lignes orphelines sont
 retirées après une purge de la corbeille (`deleteOrphanPlacemarks`). **Limite :** un
 fichier importé avant la 2.3.2 n'a pas cette structure ; il faut le réimporter.
 `KmlRoundTripTest` vérifie l'aller-retour complet (dossiers imbriqués, styles partagés
@@ -395,8 +403,8 @@ la distance compte. Les fichiers déjà importés ne changent pas : il faut les 
 
 `ui/screen/ToolsTab.kt` centralise les opérations qui portent sur un ou plusieurs
 parcours déjà enregistrés. Chaque outil suit le même gabarit : une carte de sélection
-de parcours (`SingleTrackRow` pour un seul, `MergeTrackRow` pour plusieurs), un ou
-deux réglages, un bouton de confirmation.
+de parcours (`SelectedTrackCard` et sa feuille `TrackPickerSheet` pour un seul,
+`MergeTrackRow` pour plusieurs), un ou deux réglages, un bouton de confirmation.
 
 - **Fusionner des traces** — voir l'invariant 5 : la fusion se fait dans SQLite,
   aucun point ne transite par la mémoire. Un bouton « Tout sélectionner » coche
@@ -423,7 +431,8 @@ revenue (voir « Poids mort »).
 - `TIME_GAP` — dès qu'un intervalle dépasse un seuil choisi. **Sans effet sur un GPX
   sans `<time>` ni sur un KML** : l'import leur donne un horodatage synthétique
   régulier, il n'y a donc aucun trou à trouver. Le découpage le signale au lieu
-  d'échouer, et l'interface oriente vers le bon mode par ses sous-titres.
+  d'échouer, et l'écran prévient d'avance (`split_gap_note`). C'est le seul des deux que
+  l'interface propose encore, voir « Retirer une portion choisie sur la carte ».
 
 Quatre points structurent l'implémentation, et chacun a sa raison :
 
@@ -488,7 +497,8 @@ l'arrivée, pour que la durée s'y arrête. Durée minimale réglable (30 s à 1
 1 min par défaut) ; réduire même un court arrêt ne change pas la forme.
 
 Les ruptures de tronçon ne sont jamais traversées. Le résultat hérite de la
-provenance et de l'apparence du parent, jamais de `isSelectedForMap` ; l'original
+provenance et de l'apparence du parent, et de `isSelectedForMap` seulement si l'original
+disparaît (posé à la fin, une fois la copie complète) ; l'original
 n'est supprimé que si la case est cochée. Statistiques cumulées pendant la lecture
 par `TrackStatsAccumulator`, sur les seuls points gardés.
 
@@ -577,9 +587,9 @@ point qui suit pour la borne de fin). Une borne posée sur le tout premier ou le
 dernier point ne laisse rien de ce côté. Le père de
 l'auteur avait obtenu trois fichiers (l'original, l'avant, l'après) et veut « une seule
 trace ». Le premier point de la suite est marqué rupture de tronçon : aucun trait n'est
-dessiné à travers le trou, et la distance à vol d'oiseau n'est pas comptée (le
-`TrackStatsAccumulator` reçoit ce point marqué, la base aussi, via
-`markFirstPointAfterDiscontinuous`). Une portion au début ou à la fin ne laisse aucune
+dessiné à travers le trou, et la distance à vol d'oiseau n'est pas comptée (ce
+point est marqué `isDiscontinuous` avant d'être compté par `TrackStatsAccumulator` et
+écrit en base). Une portion au début ou à la fin ne laisse aucune
 rupture. Même lecture unique, mêmes statistiques au passage, même transaction finale que
 le découpage. **Dans ce mode, l'original est supprimé d'office** (le commutateur « Supprimer
 l'original » est coché à l'entrée du mode, et reste là pour le garder) : sinon l'historique
@@ -913,7 +923,7 @@ pourquoi. À relire avant d'y toucher.
    posés au mieux — une implémentation qui n'en connaîtrait pas un ne doit pas
    empêcher tout import.
 5. **La fusion se fait dans SQLite** (`INSERT … SELECT`), aucun point ne transite
-   par la mémoire. Le `ORDER BY id` de `copyPointsInto` est indispensable : sans
+   par la mémoire. Le `ORDER BY id` de `copyPointRangeInto` est indispensable : sans
    lui, le planificateur peut recopier dans l'ordre des latitudes.
 6. **`lastLocation == null` ⇒ nouveau tronçon.** C'est le seul mécanisme de
    discontinuité (démarrage, sortie de pause, reprise). Ne jamais l'initialiser
@@ -1722,9 +1732,9 @@ la mémoire.
 ## État actuel
 
 - `assembleDebug` et `testDebugUnitTest` passent.
-- 361 tests unitaires en 38 suites : `ScreensScreenshotTest` (50, captures seules —
+- 364 tests unitaires en 38 suites : `ScreensScreenshotTest` (50, captures seules —
   voir « Refonte de l'interface »), `InterfaceRegressionTest` (7), `FenetreBasseTest` (11),
-  `PliageTest` (4), `TablettesPliantsTest` (9), `ExportSelectionTest` (10), `SuiviCarteTest` (9), `PositionGlideTest` (8), `ZoneVisibleTest` (5),
+  `PliageTest` (4), `TablettesPliantsTest` (9), `ExportSelectionTest` (13), `SuiviCarteTest` (9), `PositionGlideTest` (8), `ZoneVisibleTest` (5),
   `SplashScreenTest` (2), `Iso8601Test` (16), `UpdateManifestTest` (16),
   `CleanTrackTest` (15), `SplitTrackTest` (14), `CutPortionTest` (26), `ExtendTrackTest` (9), `TraceGuardTest` (8), `TrashTest` (12), `DebugLogTest` (5), `TouchLogTest` (2), `BearingTest` (10),
   `SolarTimesTest` (9), `KmlColorTest` (8), `AltitudeSmootherTest` (7), `KmlExportTest` (19), `KmlRoundTripTest` (8),
@@ -1758,9 +1768,9 @@ la mémoire.
   recherche de mise à jour inopérante en silence.
 - **Le trousseau de signature existe** et les quatre secrets du dépôt sont renseignés.
   `assembleRelease` produit donc un APK signé, en local comme en intégration continue.
-- **Deux versions ont été publiées** (`v0.9.9-thierry`, `v0.9.10-thierry`) : la chaîne
-  de publication a tourné en vrai, `update.json` répond à l'URL attendue, et une
-  application installée détecte désormais les versions suivantes toute seule.
+- **La chaîne de publication sert à chaque version** depuis la `v0.9.9-thierry` :
+  `update.json` répond à l'URL attendue, et une application installée détecte les
+  versions suivantes toute seule.
 
 ### En attente d'une action de l'auteur
 
@@ -2497,12 +2507,12 @@ mapView.controller.setZoom(zoomLevelToSet)
 
 Deux erreurs superposées :
 
-- **`pref_default_zoom` n'est pas un réglage**, malgré son nom. Aucun écran ne l'écrit
-  (voir « En attente d'arbitrage » : la préférence impériale a le même travers) ; il
+- **`pref_default_zoom` n'est pas un réglage**, malgré son nom. Aucun écran ne l'écrit ; il
   est alimenté par `TrackViewModel.lastMapZoom`, donc par le dernier zoom mémorisé de
-  la carte. Or `persistMapStateThrottled` borne cette mémorisation à une fois par
-  seconde **sans rattrapage de la dernière valeur** : le zoom final d'un geste n'est
-  quasiment jamais celui qui finit en préférence, c'est un zoom relevé au milieu du
+  la carte. Or `persistMapStateThrottled` bornait alors cette mémorisation à une fois par
+  seconde **sans rattrapage de la dernière valeur** (ajouté depuis, `persistLast`) : le zoom
+  final d'un geste n'était quasiment jamais celui qui finissait en préférence, c'était un
+  zoom relevé au milieu du
   geste précédent. Le bouton y ramenait la carte, d'où un saut en avant ou en arrière
   sans rapport avec quoi que ce soit de visible.
 - **Même exacte, cette valeur n'avait pas à s'imposer.** « Localiser » veut dire
@@ -2670,8 +2680,8 @@ cache de polylignes par trace serait la marche suivante.
   des tracés tirer des traits droits sur la carte (la silhouette au lieu du détail) au
   bord de l'écran, ce qu'il ne veut pas. Ne pas la réduire. L'effet indirect connu — la
   zone élargie sert aussi à `coversMostOfTrack`, donc l'affichage se rabat plus tôt sur la
-  seule silhouette — est accepté. Les traits droits qui restaient malgré elle avaient une autre cause, corrigée
-  après la 2.6.5 (voir « Les traits droits du gros KML ») : la marge n'y est pour rien.
+  seule silhouette — est accepté. Les traits droits qui restaient malgré elle avaient une
+  autre cause, corrigée dans la 2.7 (voir « Les traits droits du gros KML ») : la marge n'y est pour rien.
 - **Réglés après la 2.6.3** : le dénivelé d'un import passe par `ElevationAccumulator`
   comme celui d'un enregistrement (les parcours déjà importés gardent leur ancien
   chiffre) ; le support impérial (`FormatUtils.isMetric`, que plus aucun écran n'écrivait)
@@ -2723,8 +2733,9 @@ inadvertance :
   les points immobiles »**. Sont partis avec lui `TrackRepository.removeStationaryPoints`,
   `TrackViewModel.removeStationaryPoints`, les composables `RemoveStationaryPointsTool`
   et `SingleTrackRow` (dont il était le seul appelant), `formatThreshold`, l'entrée
-  `Tool.REMOVE_STATIONARY` et `RemoveStationaryPointsTest`. `statsRecomputeLimit` et
-  `calculateStatsFromPoints` restent : `loadResumeState` s'en sert toujours.
+  `Tool.REMOVE_STATIONARY` et `RemoveStationaryPointsTest`. `statsRecomputeLimit`
+  reste, `loadResumeState` s'en sert toujours ; `calculateStatsFromPoints` ne sert plus
+  qu'aux tests, qui comparent les deux voies de calcul.
 
 - Quatrième passe, en 1.1, à la demande de l'auteur : **la conversion CSV**, les
   deux sens. Sont partis avec elle `util/CsvConverter.kt` et `CsvConverterTest`,
@@ -2745,6 +2756,15 @@ inadvertance :
   `TrimTrackTool` (et `TrimSliderCard`, `trimWarning`), l'entrée `Tool.TRIM`, les
   textes `trim_*` et `TrimTrackTest`. `err_clean_too_few` reprend le message de
   « moins de deux points restants », que le rognage partageait.
+
+- Sixième passe, après la 2.7, à la demande de l'auteur (« fais du ménage ») : les
+  imports inutilisés, sept couleurs d'échafaudage (`colors.xml`),
+  `TrackDao.copyPointsInto` (la fusion passe par `copyPointRangeInto`) et `getPointsByIds`,
+  `measurePortion` à deux bornes, `FormatUtils.formatElevation`, le nom et l'activité
+  passés au démarrage d'un enregistrement et ignorés, `proguard-rules.pro`, le test
+  instrumenté d'échafaudage et ses dépendances, `ui-tooling`, l'extension Gradle `foojay`.
+  Le journal ne porte plus de numéros de ligne écrits en dur (quatorze, tous faux) : la
+  pile jointe donne le vrai.
 
 `Track.isMerged` n'est plus du poids mort : la colonne porte de nouveau l'onglet
 « Fusionnés » de l'historique.
@@ -3062,8 +3082,8 @@ l'utilisateur. Trois points en découlent, et ils ne sont plus négociables :
    versions distribuées doivent donc toutes être signées avec la clé de `release`,
    jamais avec `debug.keystore`.
 3. **Chaque changement de schéma Room exige sa migration** (invariant 2). C'était
-   théorique tant qu'on désinstallait à chaque fois ; c'est désormais vital, car
-   `fallbackToDestructiveMigration()` effacerait les parcours sans prévenir.
+   théorique tant qu'on désinstallait à chaque fois ; c'est désormais vital : sans elle,
+   la base refuse de s'ouvrir et les parcours deviennent inaccessibles.
 
 Rien ne référence l'`applicationId` en dur : le manifeste passe par
 `${applicationId}.fileprovider` et le code Kotlin par `context.packageName`.

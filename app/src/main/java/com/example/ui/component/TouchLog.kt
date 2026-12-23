@@ -18,7 +18,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
 import com.example.util.DebugLog
-import kotlin.math.hypot
 
 /**
  * Note dans le journal ([DebugLog]) chaque toucher de la zone : appui, appui long,

@@ -14,7 +14,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -143,9 +142,9 @@ private enum class ControlsMode { IDLE, CHOICE, RECORDING, PAUSED }
 
 /**
  * Onglet « Carte » (appelé « Enregistrer » jusqu'après la 2.6) : la carte plein écran,
- * et par-dessus, comme sur la maquette, la pastille d'état du GPS, le bouton de fond de
- * carte, la carte de statistiques et le bouton principal qui se transforme d'un état à
- * l'autre (Démarrer → choix → Pause/Arrêter → Reprendre/Arrêter).
+ * et par-dessus la carte de statistiques, avec le point d'état du GPS, et le bouton
+ * principal qui se transforme d'un état à l'autre (Démarrer → choix → Pause/Arrêter →
+ * Reprendre/Arrêter).
  */
 @Composable
 fun MapTab(
@@ -281,7 +280,7 @@ fun MapTab(
     val zoomBannerTop = if (tabletop != null) 12.dp else with(density) { statsCardHeightPx.toDp() } + 36.dp
 
     val startNew = {
-        viewModel.startRecording(context, context.getString(R.string.track_new_name), "Parcours")
+        viewModel.startRecording(context)
         showStartOptions = false
     }
 
@@ -1030,11 +1029,7 @@ private fun ResumeTrackPickerSheet(
                 val color = androidx.compose.ui.graphics.Color(
                     TrackStylePreferences.resolveTrackColor(track.displayColor, track.sourceColor, track.isImported, track.isMerged)
                 )
-                val category = when {
-                    track.isMerged -> stringResource(R.string.track_kind_merged)
-                    track.isImported -> stringResource(R.string.track_kind_imported)
-                    else -> stringResource(R.string.track_kind_recorded)
-                }
+                val category = com.example.ui.component.trackKindLabel(track)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),

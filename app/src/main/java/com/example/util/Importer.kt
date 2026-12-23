@@ -107,8 +107,6 @@ private fun kmlTagOf(localName: String?, qName: String?): String {
  */
 object Importer {
 
-    // RuntimeException et non Exception : Room.runInTransaction() ré-emballe les
-    // exceptions vérifiées dans une RuntimeException, ce qui masquerait le message.
     class ImportException(
         @androidx.annotation.StringRes override val messageRes: Int,
         override val messageArgs: List<Any> = emptyList()
@@ -435,7 +433,7 @@ object Importer {
                 }
             }
         } catch (e: Exception) {
-            com.example.util.DebugLog.e("Import", "exception rattrapée (Importer.kt:372)", e)
+            com.example.util.DebugLog.e("Import", "Nom du fichier importé illisible", e)
         }
         return name
     }
@@ -690,8 +688,8 @@ private class PointSink(
  * Première lecture d'un KML : relève les `<Style>` et les `<StyleMap>` du document.
  *
  * Ne conserve que des identifiants et des couleurs — quelques dizaines d'entrées même
- * pour un fichier de plusieurs centaines de mégaoctets, puisque les `<coordinates>`
- * sont ignorées.
+ * pour un fichier de plusieurs centaines de mégaoctets, puisque les points des
+ * `<coordinates>` sont comptés sans être gardés.
  */
 private class KmlStyleHandler : DefaultHandler() {
 
@@ -1216,7 +1214,8 @@ internal fun isValidCoordinate(latitude: Double, longitude: Double): Boolean =
 internal fun saneAltitude(altitude: Double?): Double =
     altitude?.takeIf { it > -100_000.0 && it < 100_000.0 } ?: 0.0
 
-private fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+/** Distance entre deux points, en mètres (formule de haversine). */
+internal fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
     val r = 6371000.0
     val dLat = Math.toRadians(lat2 - lat1)
     val dLon = Math.toRadians(lon2 - lon1)

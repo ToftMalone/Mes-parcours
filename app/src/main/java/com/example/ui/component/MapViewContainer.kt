@@ -315,10 +315,10 @@ private class MapState(
     /**
      * Icône du point bleu de position, construite une seule fois puis réutilisée.
      *
-     * `drawMarkers` s'exécute à chaque point GPS reçu pendant un enregistrement —
-     * environ une fois par seconde, sur toute sa durée. Rien dans cette icône ne
-     * dépend de l'état courant : la refabriquer (bitmap, canvas, trois cercles)
-     * à chaque appel n'était que du travail jeté, pour un résultat identique.
+     * `drawMarkers` s'exécute à chaque reconstruction des calques (autrefois à chaque
+     * point GPS reçu). Rien dans cette icône ne dépend de l'état courant : la refabriquer
+     * (bitmap, canvas, trois cercles) à chaque appel n'était que du travail jeté, pour un
+     * résultat identique.
      */
     var blueDotIcon: android.graphics.drawable.Drawable? = null,
     /**
@@ -836,6 +836,18 @@ fun MapViewContainer(
         }
     }
 
+    // Recherche d'un lieu : la carte s'y rend, au zoom de la recherche. Piloté par un effet
+    // (jamais par `update`, qui rejouerait le déplacement à chaque recomposition) ; la zone
+    // visible est republiée, un déplacement programmatique n'en produisant pas (invariant 3).
+    LaunchedEffect(goTo) {
+        if (goTo == null) return@LaunchedEffect
+        mapView.controller.setZoom(GO_TO_ZOOM)
+        mapView.controller.setCenter(GeoPoint(goTo.latitude, goTo.longitude))
+        kotlinx.coroutines.delay(RECENTER_SETTLE_MS)
+        reportViewport(mapView, onViewportChanged)
+        onMapStateChanged(mapView.mapCenter.latitude, mapView.mapCenter.longitude, mapView.zoomLevelDouble)
+    }
+
     // Recentrage de la caméra, à l'appui sur le bouton « localiser » (mode focus).
     //
     // Ce bloc imposait aussi le zoom, en le ramenant à `pref_default_zoom`. C'était le
@@ -843,10 +855,10 @@ fun MapViewContainer(
     // ou dézoome tout seul, au moment du clic ». Deux raisons de ne plus y toucher :
     //
     // - `pref_default_zoom` n'est pas un réglage choisi par l'utilisateur : c'est le
-    //   dernier zoom mémorisé par la carte. Or cette mémorisation est bornée à une fois
-    //   par seconde et sans rattrapage de la dernière valeur (voir MAP_STATE_PERSIST_MS
-    //   et `persistMapStateThrottled`) : elle retient donc presque toujours un zoom
-    //   relevé *au milieu* du dernier geste, jamais celui où l'utilisateur s'est arrêté.
+    //   dernier zoom mémorisé par la carte. Or cette mémorisation, bornée à une fois par
+    //   seconde, ne rattrapait pas alors la dernière valeur (`persistLast` le fait
+    //   depuis) : elle retenait presque toujours un zoom relevé *au milieu* du dernier
+    //   geste, jamais celui où l'utilisateur s'était arrêté.
     //   Le recentrage y ramenait la carte, d'où le saut en avant ou en arrière.
     // - Même juste, cette valeur n'aurait pas à s'imposer : « localiser » veut dire
     //   « centre-toi sur moi », pas « change mon échelle ».
@@ -861,18 +873,6 @@ fun MapViewContainer(
     // changerait pas), mais la garde ne porte que sur `isAutoFollowActive` : sinon
     // l'effet se rejouait aussi au moment où le mode focus s'éteint, donc juste après le
     // geste manuel qui vient de le désengager.
-    // Recherche d'un lieu : la carte s'y rend, au zoom de la recherche. Piloté par un effet
-    // (jamais par `update`, qui rejouerait le déplacement à chaque recomposition) ; la zone
-    // visible est republiée, un déplacement programmatique n'en produisant pas (invariant 3).
-    LaunchedEffect(goTo) {
-        if (goTo == null) return@LaunchedEffect
-        mapView.controller.setZoom(GO_TO_ZOOM)
-        mapView.controller.setCenter(GeoPoint(goTo.latitude, goTo.longitude))
-        kotlinx.coroutines.delay(RECENTER_SETTLE_MS)
-        reportViewport(mapView, onViewportChanged)
-        onMapStateChanged(mapView.mapCenter.latitude, mapView.mapCenter.longitude, mapView.zoomLevelDouble)
-    }
-
     LaunchedEffect(recenterTrigger, isAutoFollowActive) {
         if (isAutoFollowActive) {
             if (mapView.zoomLevelDouble < ZOOM_THRESHOLD) {
@@ -946,8 +946,8 @@ fun MapViewContainer(
             val loc = latestUserLocation
             val followingGps = latestIsCurrentTracking && loc != null
             // Le centre du suivi GPS est la position elle-même, jamais celle que
-            // rapporte la caméra : `animateTo` peut avoir pris du retard (voir
-            // reportAutoFollowViewport).
+            // rapporte la caméra : elle suit le point bleu, qui glisse avec un peu plus
+            // d'une position de retard (voir reportAutoFollowViewport).
             val centerLat = if (followingGps) loc!!.latitude else (box.latNorth + box.latSouth) / 2.0
             val centerLon = if (followingGps) loc!!.longitude else (box.lonEast + box.lonWest) / 2.0
             val zoom = mapView.zoomLevelDouble
@@ -1021,7 +1021,6 @@ fun rememberMapViewWithLifecycle(
 ): MapView {
     val context = androidx.compose.ui.platform.LocalContext.current
     
-    // Initialize OSMDroid config
     val mapView = remember {
         OsmConfig.init(context)
         val prefs = PreferenceManager.getDefaultSharedPreferences(context)
@@ -1061,8 +1060,9 @@ fun rememberMapViewWithLifecycle(
              * fois par seconde. Y enregistrer la position à chaque fois revenait à
              * demander quatre écritures de préférences par image, soit plus de deux
              * cents accès disque par seconde tant que le suivi automatique animait la
-             * carte. Une fois par seconde suffit largement : cette valeur ne sert qu'à
-             * retrouver le même cadrage au prochain lancement.
+             * carte. Cette valeur ne sert qu'à retrouver le même cadrage au prochain
+             * lancement et à l'ouverture des cartes des outils : une fois par seconde
+             * suffit, avec le rattrapage de la dernière position ([persistLast]).
              */
             private var lastPersistedAt = 0L
 
@@ -1118,7 +1118,7 @@ fun rememberMapViewWithLifecycle(
                 }
                 
                 val actualZoomedOut = zoomedOut && !mapState.bypassZoomThreshold
-                // Synchronously toggle tracking visibility under zoom threshold boundary shift
+                // Les tracés apparaissent ou disparaissent dès que le zoom franchit le seuil.
                 if (mapState.wasZoomedOut != actualZoomedOut) {
                     mapState.wasZoomedOut = actualZoomedOut
                     com.example.util.DebugLog.timed("Carte", "calques redessinés après zoom (${map.zoomLevelDouble})") {

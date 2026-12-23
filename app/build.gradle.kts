@@ -42,16 +42,10 @@ android {
     // applications) : UpdateDownloader vérifie qu'elle est installée avant de lui
     // présenter une mise à jour.
     manifestPlaceholders["updatePackageName"] = applicationId!!
-
-    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
   signingConfigs {
     create("release") {
-      // Secrets de signature : d'abord keystore.properties, un fichier local jamais
-      // versionné, puis l'environnement — c'est cette seconde voie qu'emprunte
-      // l'intégration continue, où les valeurs viennent des secrets du dépôt.
-      // Aucun mot de passe n'apparaît donc dans le code ni dans l'historique git.
       storeFile = file(signingSecret("storeFile", "KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks")
       storePassword = signingSecret("storePassword", "STORE_PASSWORD")
       keyAlias = signingSecret("keyAlias", "KEY_ALIAS") ?: "upload"
@@ -69,7 +63,6 @@ android {
     release {
       isCrunchPngs = false
       isMinifyEnabled = false
-      proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       signingConfig = signingConfigs.getByName("release")
     }
     debug {
@@ -131,7 +124,7 @@ ksp {
 // installé.
 //
 // WorkManager avait subi le même sort, pour la même raison — puis est revenue avec
-// la vérification quotidienne des mises à jour (UpdateCheckWorker), qui a besoin
+// la vérification périodique des mises à jour (UpdateCheckWorker), qui a besoin
 // d'une tâche périodique survivant au redémarrage de l'application et respectueuse
 // de la batterie, exactement ce que WorkManager sait faire.
 dependencies {
@@ -147,7 +140,6 @@ dependencies {
   implementation(libs.androidx.compose.material3)
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.ui.graphics)
-  implementation(libs.androidx.compose.ui.tooling.preview)
   implementation(libs.androidx.core.ktx)
   // implementation(libs.androidx.datastore.preferences)
   implementation(libs.androidx.lifecycle.runtime.compose)
@@ -162,7 +154,7 @@ dependencies {
   implementation(libs.play.services.location)
   implementation(libs.osmdroid.android)
   implementation(libs.androidx.work.runtime.ktx)
-  // Posture des pliants (Galaxy Flip, Fold à moitié pliés) : mode Flex d'Enregistrer.
+  // Posture des pliants (Galaxy Flip, Fold à moitié pliés) : mode Flex de l'onglet Carte.
   implementation(libs.androidx.window)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
@@ -173,12 +165,6 @@ dependencies {
   testImplementation(libs.roborazzi)
   testImplementation(libs.roborazzi.compose)
   testImplementation(libs.roborazzi.junit.rule)
-  androidTestImplementation(platform(libs.androidx.compose.bom))
-  androidTestImplementation(libs.androidx.compose.ui.test.junit4)
-  androidTestImplementation(libs.androidx.espresso.core)
-  androidTestImplementation(libs.androidx.junit)
-  androidTestImplementation(libs.androidx.runner)
   debugImplementation(libs.androidx.compose.ui.test.manifest)
-  debugImplementation(libs.androidx.compose.ui.tooling)
   "ksp"(libs.androidx.room.compiler)
 }

@@ -19,7 +19,7 @@ object OsmConfig {
             val prefs = PreferenceManager.getDefaultSharedPreferences(appContext)
             val config = Configuration.getInstance()
 
-            // 1. Load default/saved preferences first
+            // 1. Les réglages d'osmdroid, par défaut ou enregistrés, d'abord
             config.load(appContext, prefs)
 
             // 2. Identité annoncée aux serveurs de tuiles, comme l'exige la politique
@@ -31,7 +31,7 @@ object OsmConfig {
                 "MesParcours/${BuildConfig.VERSION_NAME} (${appContext.packageName})"
 
             // 3. Le défaut d'osmdroid (2 téléchargements de tuiles en parallèle) suffisait
-            // à peine en Mapnik, dont les tuiles vectorielles sont petites ; en vue
+            // à peine en Mapnik, dont les tuiles PNG sont légères ; en vue
             // satellite, les tuiles JPEG de Google pèsent bien plus lourd et le même
             // écran plein (souvent 20-40 tuiles) se remplissait alors visiblement au
             // compte-gouttes. De même, le cache mémoire par défaut (9 tuiles au-delà de

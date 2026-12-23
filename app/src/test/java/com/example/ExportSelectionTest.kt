@@ -31,7 +31,6 @@ import com.example.ui.viewmodel.TrackViewModel
 import com.example.ui.viewmodel.exportFileNames
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -218,6 +217,54 @@ class ExportSelectionTest {
         assertNull(count)
         assertTrue("l'échec n'est pas signalé", error != null)
         assertFalse("l'archive inachevée est restée", File(root, "export.zip").exists())
+    }
+
+    @Test
+    fun un_nom_trop_long_n_est_pas_coupe_au_milieu_d_un_emoji() {
+        val name = exportFileNames(listOf("a".repeat(119) + "\uD83D\uDEB2"), ".gpx").single()
+        assertEquals("a".repeat(119) + ".gpx", name)
+    }
+
+    @Test
+    fun l_export_d_un_seul_parcours_qui_echoue_est_efface() {
+        val root = documents(failing = setOf("Un.gpx"))
+        File(root, "Un.gpx").createNewFile()
+        val doc = DocumentsContract.buildDocumentUri(FakeDocuments.AUTHORITY, "Un.gpx")
+        var error: String? = null
+        viewModel.saveGPXToUri(context, doc, track("Un", 3_000, 0), onSuccess = {}, onError = { error = it })
+        val deadline = System.currentTimeMillis() + 20_000
+        while (error == null && System.currentTimeMillis() < deadline) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+        assertTrue("l'échec n'est pas signalé", error != null)
+        assertFalse("le fichier tronqué est resté", File(root, "Un.gpx").exists())
+    }
+
+    /** Refusé après coup, l'export laissait un fichier vide : le sélecteur l'avait déjà créé. */
+    @Test
+    fun la_fiche_n_ouvre_pas_le_selecteur_pendant_un_autre_export() {
+        val shown = track("Un", 5, 0)
+        viewModel.selectTrack(shown.id)
+        compose.setContent {
+            MyApplicationTheme(darkTheme = false) {
+                com.example.ui.screen.DetailView(viewModel = viewModel, trackId = shown.id, onBackClick = {})
+            }
+        }
+        waitForTag("export_button")
+        viewModel.showSelectionExportForTesting(TrackViewModel.SelectionExport(0, 2))
+        compose.onNodeWithTag("export_button").performClick()
+        waitForTag("export_gpx_button")
+        compose.onNodeWithTag("export_gpx_button").performClick()
+        compose.waitForIdle()
+        assertNull("le sélecteur s'est ouvert", shadowOf(compose.activity).nextStartedActivityForResult)
+        // L'autre export fini, le même bouton l'ouvre bien.
+        viewModel.showSelectionExportForTesting(null)
+        compose.onNodeWithTag("export_button").performClick()
+        waitForTag("export_gpx_button")
+        compose.onNodeWithTag("export_gpx_button").performClick()
+        compose.waitForIdle()
+        assertTrue("le sélecteur ne s'ouvre plus", shadowOf(compose.activity).nextStartedActivityForResult != null)
     }
 
     @Test
